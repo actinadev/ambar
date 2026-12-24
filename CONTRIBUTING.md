@@ -7,6 +7,8 @@ cargo test -p ambar-core -p ambar-server -p ambar-client -p ambar
 cargo clippy --workspace --all-targets -- -D warnings
 ```
 
+On a Mac, `sh scripts/build-macos.sh` runs the tests and builds the Mac downloads.
+
 Ground rules:
 
 - Losing someone's work is the worst bug this project can have. A change that writes to or deletes from a workspace needs

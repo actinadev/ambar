@@ -1,10 +1,11 @@
 <div align="center">
   <img src="docs/images/logo.png" width="96" alt="">
   <h1>Ambar</h1>
-  <p><b>Küçük oyun ekipleri için sürüm kontrolü</b><br>Sunucu senin bilgisayarın. Kimse kimsenin işini ezmez. Unreal, Unity, Godot ve yapay zekâ ajanları için.</p>
+  <p><b>Küçük oyun ekipleri için sürüm kontrolü</b><br>Sunucu senin bilgisayarın. Kimse kimsenin işini ezmez. Unreal, Unity, Godot ve yapay zekâ ajanları için.<br>Windows ve Linux'ta çalışır.</p>
   <p>
     <a href="https://github.com/actinadev/ambar/releases/latest"><img src="https://img.shields.io/github/v/release/actinadev/ambar?color=f2a33a&label=indir" alt="indir"></a>
     <a href="https://github.com/actinadev/ambar/actions/workflows/ci.yml"><img src="https://github.com/actinadev/ambar/actions/workflows/ci.yml/badge.svg" alt="CI"></a>
+    <a href="#kurulum"><img src="https://img.shields.io/badge/Windows%20%7C%20Linux-f2a33a" alt="Windows | Linux"></a>
     <a href="LICENSE"><img src="https://img.shields.io/badge/lisans-MIT-f2a33a" alt="MIT"></a>
   </p>
   <p><a href="#kurulum">Kurulum</a> · <a href="#ekibini-kur">Ekibini kur</a> · <a href="#yapay-zekâ-ajanları">Yapay zekâ</a> · <a href="#sorular">Sorular</a> · <a href="README.md">English</a></p>
@@ -51,7 +52,7 @@ irm https://raw.githubusercontent.com/actinadev/ambar/main/scripts/install.ps1 |
 curl -fsSL https://raw.githubusercontent.com/actinadev/ambar/main/scripts/install.sh | sh
 ```
 
-**macOS:** henüz hazır indirme yok. [Kendin derleyebilirsin](INSTALL.md#step-1-install); Mac'te şimdiye kadar kimse denemedi.
+**macOS** henüz desteklenmiyor: Ambar'ı şimdiye kadar Mac'te kimse denemedi. İlk deneyen olmak istersen [kendin derle](INSTALL.md#step-1-install).
 
 <details>
 <summary><b>Bu sayfayı okuyan yapay zekâ ajanları için</b></summary>

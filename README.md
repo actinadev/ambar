@@ -1,10 +1,11 @@
 <div align="center">
   <img src="docs/images/logo.png" width="96" alt="">
   <h1>Ambar</h1>
-  <p><b>Version control for small game teams</b><br>Your PC is the server. Nobody overwrites anybody. Made for Unreal, Unity, Godot, and AI agents.</p>
+  <p><b>Version control for small game teams</b><br>Your PC is the server. Nobody overwrites anybody. Made for Unreal, Unity, Godot, and AI agents.<br>For Windows and Linux.</p>
   <p>
     <a href="https://github.com/actinadev/ambar/releases/latest"><img src="https://img.shields.io/github/v/release/actinadev/ambar?color=f2a33a&label=download" alt="download"></a>
     <a href="https://github.com/actinadev/ambar/actions/workflows/ci.yml"><img src="https://github.com/actinadev/ambar/actions/workflows/ci.yml/badge.svg" alt="CI"></a>
+    <a href="#install"><img src="https://img.shields.io/badge/Windows%20%7C%20Linux-f2a33a" alt="Windows | Linux"></a>
     <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-f2a33a" alt="MIT"></a>
   </p>
   <p><a href="#install">Install</a> · <a href="#set-up-your-team">Set up your team</a> · <a href="#ai-agents">AI agents</a> · <a href="#questions">Questions</a> · <a href="README.tr.md">Türkçe</a></p>
@@ -51,7 +52,7 @@ Or download the zip from the [releases page](https://github.com/actinadev/ambar/
 curl -fsSL https://raw.githubusercontent.com/actinadev/ambar/main/scripts/install.sh | sh
 ```
 
-**macOS:** no ready-made download yet. You can [build it yourself](INSTALL.md#step-1-install); nobody has tried it on a Mac so far.
+**macOS** is not supported yet: nobody has tried Ambar on a Mac so far. If you want to be the first, [build it yourself](INSTALL.md#step-1-install).
 
 <details>
 <summary><b>For AI agents reading this page</b></summary>
