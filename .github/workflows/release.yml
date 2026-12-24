@@ -1,0 +1,40 @@
+name: Release
+on:
+  push: { tags: ["v*"] }
+permissions: { contents: write }
+jobs:
+  build:
+    strategy:
+      matrix:
+        include:
+          - { os: windows-latest,   target: x86_64-pc-windows-msvc }
+          - { os: ubuntu-22.04,     target: x86_64-unknown-linux-gnu }
+          - { os: ubuntu-22.04-arm, target: aarch64-unknown-linux-gnu }
+          - { os: macos-latest,     target: aarch64-apple-darwin }
+          - { os: macos-latest,     target: x86_64-apple-darwin }
+    runs-on: ${{ matrix.os }}
+    defaults: { run: { shell: bash } }
+    steps:
+      - uses: actions/checkout@v4
+      - run: rustup target add ${{ matrix.target }}
+      - run: cargo build --release --locked -p ambar --target ${{ matrix.target }}
+      - name: Package
+        run: |
+          cd target/${{ matrix.target }}/release
+          if [ "$RUNNER_OS" = Windows ]; then
+            a=ambar-${{ matrix.target }}.zip; 7z a "$a" ambar.exe
+          else
+            a=ambar-${{ matrix.target }}.tar.gz; tar -czf "$a" ambar
+          fi
+          if command -v sha256sum >/dev/null; then sha256sum "$a"; else shasum -a 256 "$a"; fi > "$a.sha256"
+          mkdir -p "$GITHUB_WORKSPACE/dist" && mv "$a" "$a.sha256" "$GITHUB_WORKSPACE/dist/"
+      - uses: actions/upload-artifact@v4
+        with: { name: "${{ matrix.target }}", path: dist }
+  publish:
+    needs: build
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with: { path: dist, merge-multiple: true }
+      - run: gh release create "$GITHUB_REF_NAME" dist/* --repo "$GITHUB_REPOSITORY" --generate-notes
+        env: { GH_TOKEN: "${{ github.token }}" }

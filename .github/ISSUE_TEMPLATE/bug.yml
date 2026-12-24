@@ -1,0 +1,21 @@
+name: Something does not work / Bir şey çalışmıyor
+description: Report a problem, in English or Turkish
+labels: [bug]
+body:
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened? / Ne oldu?
+      description: What did you do, what did you expect, what did you see? A screenshot helps.
+    validations: { required: true }
+  - type: textarea
+    id: doctor
+    attributes:
+      label: "`ambar doctor`"
+      description: Run `ambar doctor` in the project folder and paste the output. Remove names, addresses and paths you do not want to share. Never paste an invite link or a password.
+      render: text
+  - type: input
+    id: system
+    attributes:
+      label: System and engine / Sistem ve oyun motoru
+      placeholder: Windows 11, Unreal 5.8, Ambar 0.1.0

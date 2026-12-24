@@ -1,0 +1,46 @@
+[package]
+name = "ambar"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+description = "Version control for small game teams: one binary, enforced asset locks, AI-ready."
+
+[dependencies]
+ambar-core.workspace = true
+ambar-server.workspace = true
+ambar-client.workspace = true
+axum.workspace = true
+clap.workspace = true
+fs2.workspace = true
+include_dir.workspace = true
+memchr.workspace = true
+rand.workspace = true
+rpassword.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+tokio.workspace = true
+tracing.workspace = true
+tracing-subscriber.workspace = true
+
+# The app's window. Linux uses the browser instead and needs no WebKit.
+[target.'cfg(any(windows, target_os = "macos"))'.dependencies]
+rfd.workspace = true
+tao.workspace = true
+tray-icon.workspace = true
+wry.workspace = true
+
+[target.'cfg(windows)'.dependencies]
+# The version wry uses, so nothing is compiled twice.
+windows = { version = "0.62", features = [
+    "Win32_Foundation",
+    "Win32_Globalization",
+    "Win32_Security",
+    "Win32_Storage_FileSystem",
+    "Win32_System_Com",
+    "Win32_System_Console",
+    "Win32_System_LibraryLoader",
+    "Win32_System_Registry",
+    "Win32_UI_Shell",
+    "Win32_UI_WindowsAndMessaging",
+] }

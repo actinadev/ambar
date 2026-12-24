@@ -1,0 +1,6 @@
+/target
+.DS_Store
+Thumbs.db
+__pycache__/
+plugins/unreal/**/Binaries/
+plugins/unreal/**/Intermediate/
