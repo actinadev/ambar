@@ -45,11 +45,13 @@ irm https://raw.githubusercontent.com/actinadev/ambar/main/scripts/install.ps1 |
 İstersen [sürümler sayfasından](https://github.com/actinadev/ambar/releases/latest) zip'i indirip içindeki
 `ambar.exe` dosyasına çift tıkla. Programın tamamı o tek dosya.
 
-**macOS ve Linux** (henüz elle denenmedi; Linux'ta uygulama tarayıcıda açılır):
+**Linux** (henüz elle denenmedi; uygulama tarayıcıda açılır):
 
 ```sh
 curl -fsSL https://raw.githubusercontent.com/actinadev/ambar/main/scripts/install.sh | sh
 ```
+
+**macOS:** henüz hazır indirme yok. [Kendin derleyebilirsin](INSTALL.md#step-1-install); Mac'te şimdiye kadar kimse denemedi.
 
 <details>
 <summary><b>Bu sayfayı okuyan yapay zekâ ajanları için</b></summary>

@@ -21,7 +21,11 @@ else base="https://github.com/$repo/releases/download/$version"; fi
 work="$(mktemp -d)"
 trap 'rm -rf "$work"' EXIT
 echo "Downloading Ambar ($version, $target)..."
-curl -fL --proto '=https' -sS "$base/$asset" -o "$work/$asset"
+curl -fL --proto '=https' -sS "$base/$asset" -o "$work/$asset" || {
+  echo "This release has no ready-made Ambar for $target, or GitHub cannot be reached." >&2
+  echo "To build it yourself: https://github.com/$repo/blob/main/INSTALL.md#step-1-install" >&2
+  exit 1
+}
 curl -fL --proto '=https' -sS "$base/$asset.sha256" -o "$work/sum"
 want="$(cut -d' ' -f1 "$work/sum")"
 if command -v sha256sum >/dev/null 2>&1; then have="$(sha256sum "$work/$asset" | cut -d' ' -f1)"

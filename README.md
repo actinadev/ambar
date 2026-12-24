@@ -45,11 +45,13 @@ irm https://raw.githubusercontent.com/actinadev/ambar/main/scripts/install.ps1 |
 Or download the zip from the [releases page](https://github.com/actinadev/ambar/releases/latest) and double-click
 `ambar.exe` in it. That one file is the whole program.
 
-**macOS and Linux** (not tested by hand yet; on Linux the app opens in your browser):
+**Linux** (not tested by hand yet; the app opens in your browser):
 
 ```sh
 curl -fsSL https://raw.githubusercontent.com/actinadev/ambar/main/scripts/install.sh | sh
 ```
+
+**macOS:** no ready-made download yet. You can [build it yourself](INSTALL.md#step-1-install); nobody has tried it on a Mac so far.
 
 <details>
 <summary><b>For AI agents reading this page</b></summary>

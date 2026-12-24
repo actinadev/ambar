@@ -64,7 +64,7 @@ disconnected meanwhile.
 irm https://raw.githubusercontent.com/actinadev/ambar/main/scripts/install.ps1 | iex
 ```
 
-**macOS, Linux**
+**Linux** (macOS has no ready-made download yet: build it, see below)
 
 ```sh
 curl -fsSL https://raw.githubusercontent.com/actinadev/ambar/main/scripts/install.sh | sh

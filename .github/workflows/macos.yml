@@ -1,0 +1,31 @@
+name: macOS
+# Tests on a Mac and, given a tag, adds the Mac downloads to that release. Started by the release or by hand.
+on:
+  workflow_dispatch:
+    inputs:
+      tag: { description: "Release to add the downloads to (empty: only test)", required: false, default: "" }
+permissions: { contents: write }
+jobs:
+  mac:
+    runs-on: macos-15-intel
+    env: { TAG: "${{ inputs.tag }}" }
+    steps:
+      - uses: actions/checkout@v4
+        with: { ref: "${{ inputs.tag || github.ref }}" }
+      - uses: Swatinem/rust-cache@v2
+      - run: rustup component add clippy
+      - run: cargo clippy --workspace --all-targets --locked --keep-going -- -D warnings
+      - if: ${{ !cancelled() }}
+        run: cargo test --workspace --locked --no-fail-fast
+      - name: Build both kinds of Mac
+        run: |
+          mkdir dist
+          for t in aarch64-apple-darwin x86_64-apple-darwin; do
+            rustup target add $t
+            cargo build --release --locked -p ambar --target $t
+            tar -czf dist/ambar-$t.tar.gz -C target/$t/release ambar
+            (cd dist && shasum -a 256 ambar-$t.tar.gz > ambar-$t.tar.gz.sha256)
+          done
+      - if: ${{ inputs.tag != '' }}
+        run: gh release upload "$TAG" dist/* --repo "$GITHUB_REPOSITORY"
+        env: { GH_TOKEN: "${{ github.token }}" }
