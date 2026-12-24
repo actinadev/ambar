@@ -16,5 +16,7 @@ jobs:
       - run: rustup component add clippy rustfmt
       - run: cargo fmt --check
       - run: node scripts/check-i18n.mjs
-      - run: cargo clippy --workspace --all-targets --locked -- -D warnings
-      - run: cargo test --workspace --locked
+      - run: cargo clippy --workspace --all-targets --locked --keep-going -- -D warnings
+      # Also after a lint error: one run should show everything that is wrong on a system.
+      - if: ${{ !cancelled() }}
+        run: cargo test --workspace --locked --no-fail-fast

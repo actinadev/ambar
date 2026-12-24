@@ -202,7 +202,7 @@ fn real_case(full: &Path, path: &str) -> String {
             }
         }
     }
-    let _ = (full, &join);
+    let _ = (full, name, &join);
     path.to_string()
 }
 

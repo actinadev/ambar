@@ -12,7 +12,6 @@ license = "MIT"
 ambar-core = { path = "crates/core" }
 ambar-server = { path = "crates/server" }
 ambar-client = { path = "crates/client" }
-anyhow = "1"
 argon2 = "0.6"
 axum = "0.8"
 axum-server = { version = "0.9", default-features = false, features = ["tls-rustls-no-provider"] }
