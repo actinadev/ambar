@@ -499,7 +499,9 @@ mod tests {
         let d = tempfile::tempdir().unwrap();
         let r = d.path();
         write(r, "Content/A.uasset", b"");
-        let sel = Selection::parse(r, &["content".into(), "*.PNG".into(), "Docs/**/*.md".into(), "x/y.txt".into()], |_| false).unwrap();
+        // Where the disk tells `content` from `Content`, a folder is found by its real name only.
+        let folder = if cfg!(target_os = "linux") { "Content" } else { "content" };
+        let sel = Selection::parse(r, &[folder.into(), "*.PNG".into(), "Docs/**/*.md".into(), "x/y.txt".into()], |_| false).unwrap();
         assert!(sel.matches("content/a.uasset"));
         assert!(sel.matches("art/deep/b.png"));
         assert!(sel.matches("docs/a/b/c.md"));

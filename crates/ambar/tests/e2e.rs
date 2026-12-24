@@ -644,8 +644,8 @@ fn two_servers_and_previews() {
         assert_eq!(v["ok"], true, "{v}");
         (p, v["data"]["joined"]["server_id"].as_str().unwrap().to_string())
     };
-    let (_one, id_one) = spawn_host("alice", "One", free_port());
-    let (_two, id_two) = spawn_host("bob", "Two", free_port());
+    let (_one, id_one) = spawn_host("alice", "one", free_port());
+    let (_two, id_two) = spawn_host("bob", "two", free_port());
     let link = env.ok("bob", &root, &["invite", "alice", "--role", "admin"])["link"].as_str().unwrap().to_string();
     env.typed_ok("alice", &["join", &link, "--password-stdin"], &[PASSWORD]);
 

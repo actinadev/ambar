@@ -5,7 +5,9 @@
 //! `remove` undoes exactly that; servers, workspaces and settings stay.
 
 use ambar_core::{AmbarError, Result};
-use serde_json::{Value, json};
+use serde_json::Value;
+#[cfg(windows)]
+use serde_json::json;
 
 /// For tests: a folder that stands in for the user's profile; the registry keys go below a key of
 /// their own as well, and Windows is not told about a new PATH.
