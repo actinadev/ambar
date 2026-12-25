@@ -1,7 +1,7 @@
 {
 	"FileVersion": 3,
 	"Version": 1,
-	"VersionName": "0.1.0",
+	"VersionName": "0.2.0",
 	"FriendlyName": "Ambar Revision Control",
 	"Description": "Ambar revision control provider: file locks for binary assets, change history, sync and submit from the editor. Talks to the ambar command line tool.",
 	"Category": "Source Control",

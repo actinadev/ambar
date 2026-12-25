@@ -169,7 +169,7 @@ TMap<ISourceControlProvider::EStatus, FString> FAmbarSourceControlProvider::GetS
 	Result.Add(EStatus::Workspace, Summary.WorkspaceId);
 	Result.Add(EStatus::WorkspacePath, Context.Root);
 	Result.Add(EStatus::Changeset, FString::Printf(TEXT("%lld"), Summary.SyncedTo));
-	Result.Add(EStatus::PluginVersion, TEXT("0.1.0"));
+	Result.Add(EStatus::PluginVersion, TEXT("0.2.0"));
 	return Result;
 }
 

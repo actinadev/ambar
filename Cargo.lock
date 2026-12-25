@@ -19,7 +19,7 @@ dependencies = [
 
 [[package]]
 name = "ambar"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "ambar-client",
  "ambar-core",
@@ -50,7 +50,7 @@ dependencies = [
 
 [[package]]
 name = "ambar-client"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "ambar-core",
  "ambar-server",
@@ -79,7 +79,7 @@ dependencies = [
 
 [[package]]
 name = "ambar-core"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "base64",
  "blake3",
@@ -96,7 +96,7 @@ dependencies = [
 
 [[package]]
 name = "ambar-server"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "ambar-core",
  "argon2",

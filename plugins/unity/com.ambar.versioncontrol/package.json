@@ -1,7 +1,7 @@
 {
   "name": "com.ambar.versioncontrol",
   "displayName": "Ambar Version Control",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "unity": "2022.3",
   "description": "Ambar for Unity: checkouts and enforced locks on binary assets, a Project window overlay, and a window to submit, get latest, see who has locked what and resolve conflicts. Runs the `ambar` program; needs no other dependency.",
   "keywords": [
