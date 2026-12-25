@@ -19,7 +19,7 @@ one person at a time change an asset.** It is free, open source, and runs on you
 subscription.
 
 > [!TIP]
-> Your project deserves a second copy. Choose another disk once: *Server > Back up every day*.
+> Keep a second copy of your project on another disk: *Server > Back up every day*.
 
 ## Install
 

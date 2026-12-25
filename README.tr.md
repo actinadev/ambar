@@ -19,7 +19,7 @@ asset'i aynı anda yalnızca bir kişinin değiştirmesine izin verir.** Ücrets
 çalışır. Bulut yok, abonelik yok.
 
 > [!TIP]
-> Projenin ikinci bir kopyası da olsun. Başka bir disk seçmen yeterli: *Sunucu > Her gün yedekle*.
+> Projenin ikinci bir kopyası başka bir diskte dursun: *Sunucu > Her gün yedekle*.
 
 ## Kurulum
 
