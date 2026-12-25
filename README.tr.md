@@ -166,16 +166,13 @@ Aynı program eksiksiz bir komut satırıdır.
 
 | | Ambar | Diğer sürüm kontrol sistemleri |
 |---|---|---|
-| Kimin için | Küçük oyun ekipleri, 2-20 kişi | Her boyda stüdyo |
+| Kimin için | Oyun ekipleri, üye sınırı yok | Her boyda stüdyo |
 | Kurulum | Tek form; sunucu senin bilgisayarın | Kurulup bakılması gereken bir sunucu |
 | Ekibe katılmak | Bir davet bağlantısı | Ayarlanacak bir hesap ve çalışma alanı |
 | Kilitler | Zorunlu; Unreal, Unity ve Godot dosyaları için hazır | Dosya türlerini tanımlayınca zorunlu |
 | Yarım kalan iş | Raflar | Raflar ve dallar |
 | Yapay zekâ için MCP sunucusu | İçinde | Ayrı |
 | Ücret | Ücretsiz ve açık kaynak, MIT | Çoğu zaman yalnız birkaç kişiye kadar ücretsiz |
-
-"Diğerleri" derken stüdyoların kullandığı büyük sistemleri kastediyoruz; onlar da birbirinden farklı. Dal gerekiyorsa,
-yüzlerce kişiyseniz ya da terabaytlarınız varsa onlardan biri daha uygun olur.
 
 ## Sorular
 

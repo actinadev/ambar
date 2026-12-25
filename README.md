@@ -166,16 +166,13 @@ The same program is a full command line.
 
 | | Ambar | Other VCS |
 |---|---|---|
-| Made for | Small game teams, 2 to 20 people | Studios of any size |
+| Made for | Game teams, with no limit on members | Studios of any size |
 | Setup | One form; your PC is the server | A server to set up and look after |
 | Joining a team | An invite link | An account and a workspace to configure |
 | Locks | Enforced, ready for Unreal, Unity and Godot files | Enforced once you list the file types |
 | Work in progress | Shelves | Shelves and branches |
 | MCP server for AI agents | Built in | Separate |
 | Price | Free and open source, MIT | Often free only for a few users |
-
-"Other VCS" means the big systems that studios use; they differ from each other. If you need branches, or have hundreds
-of people or terabytes, one of them fits better.
 
 ## Questions
 
