@@ -67,6 +67,9 @@ pub fn state() -> (bool, bool) {
 }
 
 #[cfg(windows)]
+pub use win::put_exe;
+
+#[cfg(windows)]
 mod win {
     use super::*;
     use std::ffi::OsStr;
@@ -316,7 +319,7 @@ mod win {
     }
 
     /// A running program cannot be overwritten, but it can be renamed.
-    fn put_exe(from: &Path, to: &Path) -> Result<()> {
+    pub fn put_exe(from: &Path, to: &Path) -> Result<()> {
         if same_file(from, to) {
             return Ok(());
         }

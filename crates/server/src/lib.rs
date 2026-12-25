@@ -8,7 +8,9 @@ mod store;
 mod throttle;
 mod tls;
 
-use ambar_core::model::{DEFAULT_PORT, InviteLink, InviteReply, InviteRequest, PROTOCOL_VERSION, Secret, ServerInfo, UserInfo};
+use ambar_core::model::{
+    ChangeInfo, DEFAULT_PORT, InviteLink, InviteReply, InviteRequest, PROTOCOL_VERSION, ProjectInfo, Secret, ServerInfo, UserInfo,
+};
 use ambar_core::{AmbarError, Code, Result};
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
@@ -117,6 +119,7 @@ pub struct Server {
     hashing: Arc<tokio::sync::Semaphore>,
     seen: Seen<i64>,
     seen_sessions: Seen<[u8; 32]>,
+    submitted: tokio::sync::Notify,
     _lock: File,
 }
 
@@ -260,6 +263,7 @@ impl Server {
             hashing: Arc::new(tokio::sync::Semaphore::new(HASHING)),
             seen: Seen::new(),
             seen_sessions: Seen::new(),
+            submitted: tokio::sync::Notify::new(),
             _lock: lock,
         }))
     }
@@ -304,6 +308,29 @@ impl Server {
 
     pub fn users(&self) -> Result<Vec<UserInfo>> {
         self.db.read(db::users)
+    }
+
+    /// Resolves once something may have been submitted since the last time. For one listener, which
+    /// then reads what is new: a repeated submit wakes it too.
+    pub async fn submitted(&self) {
+        self.submitted.notified().await
+    }
+
+    pub fn projects(&self) -> Result<Vec<ProjectInfo>> {
+        self.db.read(db::projects)
+    }
+
+    /// The changes of a project after change `after`, oldest first; of more than `most`, the newest.
+    pub fn changes_after(&self, project: i64, after: u64, most: u64) -> Result<Vec<ChangeInfo>> {
+        let mut new = self.db.read(|c| db::history(c, project, None, None, Some(most)))?;
+        new.retain(|c| c.change > after);
+        new.reverse();
+        Ok(new)
+    }
+
+    /// The first `most` paths of a change, in order.
+    pub fn change_paths(&self, project: i64, change: u64, most: u64) -> Result<Vec<String>> {
+        self.db.read(|c| db::change_paths(c, project, change, most))
     }
 
     /// Signs the computer that runs the server in to the owner's account, without a password: whoever

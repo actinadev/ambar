@@ -108,24 +108,43 @@ pub fn ask_line(prompt: &str) -> Result<String> {
     Ok(s.trim().to_string())
 }
 
-/// One password from a line of standard input. What is wrong with it is not repeated.
-pub fn password_from(input: &mut impl Read) -> Result<Secret> {
+/// Asks for the webhook, which is as secret as a password.
+pub fn ask_webhook() -> Result<Secret> {
+    let no = || {
+        AmbarError::invalid("This command asks for the address of the webhook.")
+            .hint("Run it in a terminal that can ask for it (on Windows not Git Bash), or pass it with --webhook-stdin.")
+    };
+    if !can_ask() {
+        return Err(no());
+    }
+    rpassword::prompt_password("Webhook URL (it is not shown): ").map(Secret).map_err(|_| no())
+}
+
+pub fn webhook_from_stdin() -> Result<Secret> {
+    let line = line_from(&mut std::io::stdin().lock())?;
+    line.map(Secret).ok_or_else(|| AmbarError::invalid("The webhook on standard input is not a line of UTF-8 text."))
+}
+
+/// One line of text, or None if it is something else.
+fn line_from(input: &mut impl Read) -> Result<Option<String>> {
     let mut line = Vec::new();
     let mut byte = [0u8];
     // Byte by byte: a second password may follow, for the next call.
     while line.len() < 4096 && input.read(&mut byte)? == 1 && byte[0] != b'\n' {
         line.push(byte[0]);
     }
-    let bad = || AmbarError::invalid("The password on standard input is not a line of UTF-8 text.");
-    let s = String::from_utf8(line).map_err(|_| bad())?;
+    let Ok(s) = String::from_utf8(line) else { return Ok(None) };
     let s = s.trim_start_matches('\u{feff}').trim_end_matches('\r');
-    if s.chars().any(char::is_control) {
-        return Err(bad());
-    }
+    Ok((!s.chars().any(char::is_control)).then(|| s.to_string()))
+}
+
+/// One password from a line of standard input. What is wrong with it is not repeated.
+pub fn password_from(input: &mut impl Read) -> Result<Secret> {
+    let s = line_from(input)?.ok_or_else(|| AmbarError::invalid("The password on standard input is not a line of UTF-8 text."))?;
     if s.is_empty() {
         return Err(AmbarError::new(Code::PasswordRequired, "There is no password on standard input.").hint("Write it as one line."));
     }
-    Ok(Secret(s.to_string()))
+    Ok(Secret(s))
 }
 
 pub fn password_from_stdin() -> Result<Secret> {

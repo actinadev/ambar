@@ -270,7 +270,14 @@ fn cloud_folder(what: &str, dir: &Path, out: &mut Vec<DoctorCheck>) {
 
 /// The team's whole history lives on this one computer: a missing backup is the biggest real risk.
 fn backup(data: &Path, out: &mut Vec<DoctorCheck>) {
-    let last = crate::host::read_config(data).and_then(|c| c.last_backup);
+    let cfg = crate::host::read_config(data);
+    if let Some(e) = cfg.as_ref().and_then(|c| c.discord.as_ref()?.error.clone()) {
+        out.push(check(CheckLevel::Warn, "Discord", format!("the last message was not posted: {}", e.message), e.hint));
+    }
+    if let Some(e) = cfg.as_ref().and_then(|c| c.daily_backup.as_ref()?.error.clone()) {
+        out.push(check(CheckLevel::Warn, "Daily backup", e.message, e.hint));
+    }
+    let last = cfg.and_then(|c| c.last_backup);
     let fix = Some(format!(
         "Copy the server to another disk (an external drive or a NAS): ambar backup --to <folder>  (incremental, safe while it runs; data in {})",
         data.display()

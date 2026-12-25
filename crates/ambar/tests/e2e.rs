@@ -1,5 +1,8 @@
 //! Drives the real binary: two users with separate homes, a host, the CLI, MCP over stdio and the GUI backend.
 
+#[path = "common/webhook.rs"]
+mod webhook;
+
 use serde_json::{Value, json};
 use std::io::{BufRead, BufReader, Read, Write};
 use std::net::TcpStream;
@@ -382,6 +385,106 @@ fn a_taken_port_changes_nothing() {
     let before = std::fs::read(data.join("host.json")).unwrap();
     refused(None);
     assert_eq!(std::fs::read(data.join("host.json")).unwrap(), before);
+}
+
+/// What a host does by itself (DESIGN §6), set up with commands beside it while it runs.
+#[test]
+fn a_host_announces_submits_and_backs_up() {
+    let env = Env::new("byitself");
+    let root = env.root.clone();
+    let (data, port) = (root.join("server"), free_port());
+    let start = |log: &str, args: &[&str]| {
+        let mut c = env.cmd("alice", &root);
+        c.args(["--json", "host", "--port", &port.to_string(), "--address", "127.0.0.1", "--data"]).arg(&data).args(args);
+        c.env("AMBAR_TEST_PACE_MS", "100").env("AMBAR_LOG", "trace");
+        let log = std::fs::File::create(root.join(log)).unwrap();
+        let mut p = Proc(c.stdout(Stdio::piped()).stderr(log).spawn().unwrap());
+        let line = first_line(&mut p.0, Duration::from_secs(30));
+        assert!(line.contains("\"ok\":true"), "{line}");
+        p
+    };
+    let settings = || serde_json::from_slice::<Value>(&std::fs::read(data.join("host.json")).unwrap()).unwrap();
+    let until = |what: &dyn Fn(&Value) -> bool| {
+        let started = Instant::now();
+        // Half a file is possible only for the one `change` below writes.
+        while !std::fs::read(data.join("host.json")).ok().and_then(|b| serde_json::from_slice(&b).ok()).is_some_and(|v| what(&v)) {
+            assert!(started.elapsed() < Duration::from_secs(30), "{}", settings()["daily_backup"]);
+            std::thread::sleep(Duration::from_millis(20));
+        }
+    };
+    let made_long_ago = || {
+        let mut v = settings();
+        v["daily_backup"]["last"] = json!(5);
+        v["daily_backup"]["tried"] = json!(null);
+        std::fs::write(data.join("host.json"), v.to_string()).unwrap();
+    };
+
+    assert_eq!(env.code("alice", &["discord"]), "not_found", "no server here yet");
+    drop(env.host("alice", &data, port, &["--user", "alice"], Some(PASSWORD)));
+    let host = start("host-1.log", &[]);
+    assert_eq!(env.ok("alice", &root, &["discord"]), json!({"on": false, "lang": null, "error": null}));
+
+    // ── Discord ──
+    let hook = webhook::Webhook::start(|_| (204, String::new()));
+    // Without a terminal nobody can be asked, and nothing is posted.
+    assert_eq!(env.code("alice", &["discord", "connect"]), "invalid");
+    let elsewhere = hook.url.replace("http://127.0.0.1", "https://discord.com.evil.example");
+    let (code, v) = env.typed("alice", &["discord", "connect", "--webhook-stdin"], &[&elsewhere]);
+    assert!(code == 1 && v["error"]["code"] == "invalid" && !v.to_string().contains(webhook::TOKEN), "{v}");
+    assert!(hook.seen().is_empty());
+    let v = env.typed_ok("alice", &["discord", "connect", "--lang", "tr", "--webhook-stdin"], &[&hook.url]);
+    assert_eq!(v, json!({"on": true, "lang": "tr", "error": null}));
+    let ws = root.join("island");
+    std::fs::create_dir(&ws).unwrap();
+    std::fs::write(ws.join("a.txt"), "a").unwrap();
+    env.ok("alice", &ws, &["create", "--name", "Island"]);
+    env.ok("alice", &ws, &["submit", "-m", "First *import*"]);
+    let seen = hook.wait(2);
+    assert_eq!((webhook::title(&seen[0]), webhook::title(&seen[1])), ("Ambar bağlandı", "alice, Island projesine gönderdi"));
+    assert_eq!(seen[1]["embeds"][0]["description"], "First \\*import\\*\n\n2 dosya: .ambarignore, a.txt");
+
+    // ── the daily backup ──
+    let to = root.join("disk").join("backup");
+    let v = env.ok("alice", &root, &["backup", "--to", to.to_str().unwrap(), "--daily"]);
+    assert_eq!((v["daily"]["to"].as_str(), v["daily"]["error"].is_null()), (Some(to.to_str().unwrap()), true), "{v}");
+    std::fs::write(ws.join("b.txt"), "b").unwrap();
+    env.ok("alice", &ws, &["submit", "-m", "second"]);
+    hook.wait(3);
+    let chunks = |dir: &Path| env.ok("alice", &root, &["verify", "--data", dir.to_str().unwrap()])["chunks"].as_u64().unwrap();
+    assert!(chunks(&to) < chunks(&data));
+    made_long_ago();
+    until(&|v| v["daily_backup"]["last"].as_i64() > Some(5));
+    assert_eq!(chunks(&to), chunks(&data));
+
+    // The disk is unplugged: nothing appears in its place, and the reason can be read.
+    std::fs::rename(root.join("disk"), root.join("unplugged")).unwrap();
+    made_long_ago();
+    until(&|v| v["daily_backup"]["error"]["code"] == "not_found");
+    assert!(!root.join("disk").exists());
+    std::fs::rename(root.join("unplugged"), root.join("disk")).unwrap();
+
+    // ── another start keeps all of it, and announces nothing again ──
+    drop(host);
+    let before = settings();
+    let host = start("host-2.log", &["--name", "Renamed"]);
+    let now = settings();
+    assert_eq!(now["name"], "Renamed");
+    assert_eq!((&now["discord"], &now["daily_backup"]["to"]), (&before["discord"], &before["daily_backup"]["to"]));
+    let out = env.cmd("alice", &root).args(["discord", "test"]).output().unwrap();
+    let text = String::from_utf8_lossy(&out.stdout).into_owned();
+    assert!(out.status.success() && text.contains("test message") && text.contains("Turkish"), "{text}");
+    let titles: Vec<String> = hook.wait(4).iter().map(|m| webhook::title(m).to_string()).collect();
+    assert_eq!(titles[2..], ["alice, Island projesine gönderdi", "Ambar'dan deneme mesajı"]);
+
+    assert_eq!(env.ok("alice", &root, &["backup", "--stop-daily"]), json!({"daily": null}));
+    assert_eq!(env.ok("alice", &root, &["discord", "off"])["on"], false);
+    env.ok("alice", &root, &["doctor"]);
+    drop(host);
+    assert!(settings()["daily_backup"].is_null() && settings()["discord"].is_null());
+    for log in ["host-1.log", "host-2.log"] {
+        let log = std::fs::read_to_string(root.join(log)).unwrap();
+        assert!(!log.is_empty() && !log.contains(webhook::TOKEN), "{log}");
+    }
 }
 
 /// Without the list of joined servers the host cannot know whether this computer has a session already.

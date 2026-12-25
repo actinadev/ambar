@@ -36,6 +36,10 @@ export const hooks = {
   leave: () => {},
   /** Shows the sign-in dialog; resolves to true once signed in. Set by auth.js. */
   signIn: async () => false,
+  /** A notice was put away or changed: the start screen has to draw itself again. */
+  noticeGone: () => {},
+  /** The program behind this page is gone. */
+  ended: () => {},
 };
 
 export class OpError extends Error {

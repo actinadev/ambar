@@ -56,7 +56,8 @@ First see whether it is there already:
 
 If that prints a version and the user did not ask for an update, go to step 2. Before an update, ask the user to quit
 Ambar: right-click its icon next to the clock, then *Quit*. If this computer is the team's server, the team is
-disconnected meanwhile.
+disconnected meanwhile. From version 0.2.0 on, `ambar --json update` installs the latest version; open Ambar again afterwards.
+For 0.1.0, use the lines below.
 
 **Windows 10 / 11, 64-bit** (PowerShell)
 
@@ -240,7 +241,8 @@ If the user finished in the window, the project is on the computer already.
 - What you installed and where (`~/.ambar/bin`), and that they open it as **Ambar** from the Start menu.
 - Host: the project's files and history are on this computer. The team can connect while it is on and Ambar runs;
   closing the window leaves it running next to the clock. *Server > Start the server when the computer starts* makes it
-  permanent. **A backup on another disk is worth setting up:** *Server > Back up now*.
+  permanent. **A backup on another disk is worth setting up:** *Server > Back up every day*,
+  or `ambar --json backup --to DIR --daily`. Ask the user which disk.
 - How a day works: *Get latest*, lock the asset you want to change, work, *Submit*.
 - What you did not do or could not check.
 

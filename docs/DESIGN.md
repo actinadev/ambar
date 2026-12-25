@@ -43,6 +43,7 @@ crates/server/     store.rs db.rs api.rs password.rs throttle.rs tls.rs maintena
 crates/client/     config.rs protect.rs remote.rs state.rs scan.rs transfer.rs sync.rs submit.rs merge.rs trash.rs
 crates/ambar/      main.rs ops.rs cli.rs mcp.rs gui.rs + gui/ (plain JS modules, one per page, embedded)
                    window.rs instance.rs setup.rs win.rs thumb.rs (the app)
+                   host.rs daily.rs discord.rs (what a host does) update.rs web.rs (HTTPS to GitHub and Discord)
                    net.rs (Tailscale, addresses) doctor.rs service.rs plugins.rs
 plugins/           unreal/ unity/ godot/   (embedded into the binary)
 ```
@@ -125,11 +126,44 @@ the reply has been handed to the connection. Only bodies under a slot reserve me
 announced length; `join` and `login` bodies are at most 16 KiB. Connections: 1024 open at once, 256 per address
 (an IPv6 /64 counts as one address), so a team behind one NAT is not cut off.
 
-Backup (`maintenance::backup`) copies what the target lacks, then installs keys, `server.json` and
+Backup (`maintenance::backup`, and `backup_again` for the daily one) copies what the target lacks, then installs keys, `server.json` and
 the database last. Anything that could not be copied (a full or failing backup disk, an unreadable
 source file) ends it with an error, leaving the previous backup as it was. A chunk damaged on the
 server is fine when the target already holds a good copy; without one it is lost either way, so the
 backup goes ahead without it and lists it in `problems` instead of blocking every later backup.
+A folder with the data of another server, or with a database and nothing that says whose it is, is
+refused before anything is written there.
+
+### What a host does by itself
+
+Both live in `<data>/host.json` (section 10), are set on the host PC only and work the same in `ambar host` and in the
+app. Neither ever delays or refuses a request of the team, or the end of the program.
+
+**Daily backup** (`daily_backup: {to, last, tried, error}`). Op `backup {to, daily: true}` makes a backup now and, once
+that has succeeded, one every day; `{daily: false}` ends that. It is due 20 hours after `last` (so a PC that is switched
+on every evening makes one every evening), at the earliest a minute after the host started. When one fails or is
+interrupted, it is tried again an hour after it began (`tried`), and `error` says why it failed until one succeeds. It
+only ever writes to a folder that already holds a backup of *this* server (`server.json` with the same id): when the
+backup disk is not plugged in, or another one has its drive letter, nothing is created there. A backup made by hand to
+the same folder counts. One that had to leave out damaged chunks (`problems`) counts too, but `error` says so
+(`corrupt`). Closing the program in the middle leaves the previous backup complete, as always.
+
+**Discord** (`discord: {webhook, lang, error}`). Op `discord {webhook, lang}` posts a greeting to the webhook and
+stores it only if Discord took it. From then on every submit is announced: who, project, message, number of files, the
+first few names, in the language `lang` (`en`, `tr`).
+- The webhook is a secret: whoever has it can post to the channel. It is never in arguments, logs, error messages or
+  replies (also not in those of `/api/hosting`), and only `https://discord.com/api/webhooks/ID/TOKEN` (also
+  `discordapp.com`, `ptb.` and `canary.`) is accepted, so a host cannot be made to call any other address.
+- The host reads what to announce from the database: it remembers the last change it announced per project, starting
+  with the ones there are when it starts. A repeated submit is therefore announced once, and in order. It reads again
+  only when Discord is through with the messages before; more than 5 new changes of a project by then become one
+  message. What is submitted while Discord is not connected is never announced later, nor is what was still waiting
+  when the host stopped.
+- User text is escaped, shortened to Discord's limits and can mention nobody (`allowed_mentions: {parse: []}`).
+- Discord away or slow: three tries, then the message is dropped and `error` says why until one gets through. `429`
+  waits as long as Discord asks for (at most a minute). A webhook that no longer exists (401, 403, 404: `error` is
+  `not_found`) is not tried again until it is set anew or a test message gets through.
+- Builds with debug assertions also accept `http://127.0.0.1:PORT/api/webhooks/…`, for tests; released ones do not.
 
 ### HTTP API (TLS, `Authorization: Bearer <token>`, bodies are the types in `model.rs`)
 
@@ -253,12 +287,16 @@ expanded; globs are allowed. All result types are in `model.rs`.
 | `join` | `link, name?` | `ServerEntry` |
 | `host` | long running; see `server::serve` | – |
 | `invite` / `users` / `revoke` | `name, role?, days?` / – / `name` | `InviteReply` / `[UserInfo]` / `{}` |
-| `backup` / `verify` / `gc` | `to, data?` / `data?` / `data?` | `MaintenanceReport` |
+| `backup` | `to?, daily?, data?` | `MaintenanceReport`. `daily: true`: from now on every day; `daily: false`: no more, and without `to` no backup now either. With `daily` also `daily`: null or `{to, last, error, same_disk}` |
+| `verify` / `gc` | `data?` / `data?` | `MaintenanceReport` |
+| `discord` | `webhook?, lang?, off?, test?, data?` | `{on, lang, error}`. No arguments: only that. `webhook` connects (`lang`: `en`, `tr`), `lang` alone changes the language, `test` posts a test message, `off` disconnects |
 | `doctor` | | `DoctorReport` |
 | `ai_setup` (`ai setup`) | `dir?` | `{written: [path]}` |
 | `plugin_install` (`plugin install`) | `engine?` | `{written: [path], next: string}` |
 
 `--paths-from <file|->` reads newline-separated paths (Windows command lines are limited to 32 KB).
+`ambar backup --to DIR [--daily]`, `ambar backup --stop-daily`; `ambar discord`, `ambar discord connect [--lang en|tr]
+[--webhook-stdin]`, `ambar discord test`, `ambar discord off`. The webhook is asked for without echo, like a password.
 `--agent NAME` / `$AMBAR_AGENT` labels locks and changes as made by an AI agent; the MCP server sets it from
 the client's `clientInfo.name`.
 
@@ -306,6 +344,11 @@ impl Server {
     pub fn set_advertised(&self, addresses: Vec<String>, port: u16);
     pub fn create_invite(&self, req: InviteRequest) -> Result<InviteReply>;
     pub fn users(&self) -> Result<Vec<UserInfo>>;
+    pub fn projects(&self) -> Result<Vec<ProjectInfo>>;
+    /// Resolves once something may have been submitted since the last time; for one listener.
+    pub async fn submitted(&self);
+    pub fn changes_after(&self, project: i64, after: u64, most: u64) -> Result<Vec<ChangeInfo>>;
+    pub fn change_paths(&self, project: i64, change: u64, most: u64) -> Result<Vec<String>>;
     /// A session for the computer that runs the server, without a password: it has the data directory.
     pub fn owner_session(&self, user: &str, device: &str) -> Result<(String, UserInfo)>;
     pub async fn serve(self: Arc<Self>, listen: Vec<SocketAddr>, shutdown: impl Future<Output = ()> + Send + 'static) -> Result<()>;
@@ -474,10 +517,23 @@ Local API besides section 11:
 | `POST /api/app/install` `{remove?}` | → envelope, `{path}` |
 | `POST /api/app/external` `{url}` | opens https links of an allow list (tailscale.com, login.tailscale.com, github.com) in the browser |
 | `POST /api/app/notify` `{title, body}` | a system notification, only while the window is not focused |
+| `POST /api/app/update` `{do, auto?}` | `do`: `"look"` (default), `"look_now"`, `"install"`, `"restart"`, `"set"` (with `auto`) → envelope, `{auto, latest, available, notes, ready, can_install, can_restart, looked}`, see *Updates* |
 | `POST /api/app/quit` | |
 | `POST /api/host` | also `password` |
 | `GET /api/hosting` | also `error`: null or `{code, message, hint}`: why the server this app should host is not running (it could not start again when the app opened, e.g. because another Ambar serves the same folder or the port is taken, or it stopped by itself). It stays until hosting succeeds; `POST /api/host` `{}` tries again. The app opens normally meanwhile. `GET /api/start` has the same as `hosting_error`. `other_version` (here and in `start.hosting`): another version of Ambar runs the server; quit it, then `POST /api/host` `{}` |
 | `GET /api/thumb?dir=&path=&rev=` | a small picture: images scaled in the page; `.uasset`/`.umap`: the PNG or JPEG thumbnail the editor stored in the file, or 404. `rev` (optional): a change number, the file as of that change instead of the working copy; then files over 64 MiB have none |
 | `POST /api/open` `{path, mode?}` | `path` is absolute. `mode` `"folder"` (default): shows it in Explorer/Finder. `"file"`: opens a workspace file with its default program, only for an allow list of data types (assets, scenes, models, images, sound, video, text); anything else, and files without a default program, are shown instead → envelope, `{opened: "file" or "folder"}` |
+
+**Updates.** `ambar update` and *Update* in the app replace this program by the latest release on GitHub; nothing is ever
+installed without being asked for. `<home>/update.json` holds `{auto, looked, latest}`.
+- *Looking* is one request, at most every 20 hours, to `github.com/actinadev/ambar/releases/latest`, whose redirect names
+  the version. It sends nothing but the version in the user agent. It can be switched off (`auto: false`), and never
+  happens with `AMBAR_NO_UPDATE_CHECK` set. Failing to look is silent, unless somebody asked for it (`look_now`).
+- *Installing* downloads the archive of this system and its `.sha256` over HTTPS, checks the sum, unpacks it, starts the
+  new program once (`--version` must answer with the expected version), and only then puts it in the place of the
+  running one. Whatever fails before leaves the old program as it was. Older versions are never installed.
+- The running app goes on until it is restarted (`ready` is the version that waits). *Restart* is a *Quit* that opens the
+  app again: operations finish first, and a hosted server is away for a moment. A host started at login or in a
+  terminal keeps its version until it is restarted; the app says so (`other_version`).
 
 Op `browse` `{path?}` → `{path, folders: [{name, files, size, changed, locked, incoming}], files: [FileInfo]}`: one folder level, for the file explorer.

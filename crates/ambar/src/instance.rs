@@ -87,7 +87,7 @@ impl Drop for Instance {
 }
 
 /// Readable by this user only (on Windows by the profile folder's permissions), and never half written.
-fn write_private(path: &Path, bytes: &[u8]) -> Result<()> {
+pub fn write_private(path: &Path, bytes: &[u8]) -> Result<()> {
     let tmp = path.with_extension(format!("{}.tmp", std::process::id()));
     let mut o = fs::OpenOptions::new();
     o.create(true).truncate(true).write(true);

@@ -3,7 +3,7 @@
 
 use crate::db::{self, SqlResult};
 use crate::store::{self, ChunkRow, io_err, object_path};
-use crate::{DB_FILE, SERVER_JSON, SMALL_FILE, Server, TLS_DIR, lock_data_dir, now};
+use crate::{DB_FILE, SERVER_JSON, SMALL_FILE, Server, TLS_DIR, lock_data_dir, now, read_server_json};
 use ambar_core::chunk::{self, ChunkId};
 use ambar_core::model::{ChunkRef, MaintenanceReport};
 use ambar_core::{AmbarError, Code, Result};
@@ -129,15 +129,31 @@ fn groups<'a>(rows: &[&'a ChunkRow], bytes: usize) -> Vec<Vec<&'a ChunkRow>> {
 /// the server is the exception: a good copy in the target is kept and is enough; without one the
 /// chunk is lost whatever happens, so the backup goes ahead without it (holding the previous backup
 /// back would save nothing and leave every later change unprotected) and lists it in `problems`.
+///
+/// A folder with the data of another server is refused: a backup replaces the database in it.
 pub fn backup(data: &Path, to: &Path) -> Result<MaintenanceReport> {
+    backup_to(data, to, false)
+}
+
+/// [`backup`] with nobody watching: only into a folder that already holds a backup of this server.
+/// Anywhere else (the disk is not plugged in, or another one has its place) nothing is created.
+pub fn backup_again(data: &Path, to: &Path) -> Result<MaintenanceReport> {
+    backup_to(data, to, true)
+}
+
+fn backup_to(data: &Path, to: &Path, again: bool) -> Result<MaintenanceReport> {
     require_server(data)?;
+    // Before anything is created or even locked there.
+    check_target(data, to, again)?;
     let src = resolve(data)?;
     let dst = resolve(to)?;
     if dst.starts_with(&src) {
         return Err(AmbarError::invalid("The backup target cannot be inside the data directory."));
     }
     let _reading = maintenance_lock(&src, false)?;
-    std::fs::create_dir_all(&dst).map_err(io_err)?;
+    if !again {
+        std::fs::create_dir_all(&dst).map_err(io_err)?;
+    }
     // Keeps a server (or a second backup) off the target while it is being written.
     let _lock = lock_data_dir(&dst).map_err(|e| {
         if e.code == Code::AlreadyExists {
@@ -146,6 +162,8 @@ pub fn backup(data: &Path, to: &Path) -> Result<MaintenanceReport> {
             e
         }
     })?;
+    // Again: before the lock, somebody else may have made theirs there.
+    check_target(data, &dst, again)?;
     store::ensure_dirs(&dst)?;
     let snap = dst.join("tmp").join("ambar.db.new");
     let r = backup_into(&src, &dst, &snap);
@@ -153,6 +171,47 @@ pub fn backup(data: &Path, to: &Path) -> Result<MaintenanceReport> {
         let _ = std::fs::remove_file(&snap);
     }
     r
+}
+
+/// Whether `to` may be written: new, or a backup of the server in `data`; `again`: only the latter.
+fn check_target(data: &Path, to: &Path, again: bool) -> Result<()> {
+    let is_there = |f: &str| match std::fs::symlink_metadata(to.join(f)) {
+        Ok(_) => Ok(true),
+        Err(e) if matches!(e.kind(), std::io::ErrorKind::NotFound | std::io::ErrorKind::NotADirectory) => Ok(false),
+        // Unknown is not "new": it may be somebody's data.
+        Err(e) => Err(AmbarError::internal(format!("The backup folder {} cannot be read: {e}", to.display()))
+            .hint("Check that the backup disk is connected, then try again.")),
+    };
+    if is_there(SERVER_JSON)? {
+        let theirs = read_server_json(to).map_err(|e| {
+            AmbarError::new(e.code, format!("It is not clear whose backup {} holds: its server.json cannot be read.", to.display()))
+                .hint("Back up to a new folder.")
+        })?;
+        if theirs.id != read_server_json(data)?.id {
+            return Err(AmbarError::new(
+                Code::AlreadyExists,
+                format!("{} holds the data of another Ambar server, {:?}. Nothing was changed there.", to.display(), theirs.name),
+            )
+            .hint("Back up to another folder."));
+        }
+        return Ok(());
+    }
+    // A backup writes server.json before the database, so this one was made by something else.
+    if is_there(DB_FILE)? {
+        return Err(AmbarError::new(
+            Code::AlreadyExists,
+            format!("{} holds a database of Ambar, but no server.json that says whose. Nothing was changed there.", to.display()),
+        )
+        .hint("Back up to another folder."));
+    }
+    if again {
+        return Err(AmbarError::new(
+            Code::NotFound,
+            format!("There is no backup of this server in {}. Nothing was created there.", to.display()),
+        )
+        .hint("Connect the backup disk; the backup is tried again every hour. For a new disk, turn the daily backup on again."));
+    }
+    Ok(())
 }
 
 /// What a backup could not take from the source.

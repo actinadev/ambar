@@ -8,21 +8,57 @@
 //! `<data>/host.json` holds the settings and is re-read on every check, so another process (the app
 //! managing a host started at login) changes the mode by rewriting it. A running host describes itself
 //! in `<data>/host-state.json` while it listens. One host at a time: see `DataLock`.
+//!
+//! While it serves it also makes the daily backup and tells Discord what was submitted: `daily.rs`,
+//! `discord.rs`.
 
+use crate::daily::DailyBackup;
+use crate::discord::Discord;
 use crate::net::{self, Tailscale};
 use ambar_core::model::ServerEntry;
 use ambar_core::{AmbarError, Code, Result};
 use ambar_server::Server;
 use serde::{Deserialize, Serialize};
+use serde_json::{Value, json};
+use std::collections::HashMap;
 use std::future::Future;
+use std::io::Write;
 use std::net::{IpAddr, Ipv4Addr, SocketAddr, TcpStream};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
-const RECHECK: Duration = Duration::from_secs(30);
-/// A running host rewrites its state file every [`RECHECK`]; an older one belongs to a host that is gone.
+/// How long a host waits for what.
+#[derive(Debug, Clone, Copy)]
+pub struct Pace {
+    /// Between two looks at the settings, the network and the clock.
+    recheck: Duration,
+    /// Before the first automatic backup: a PC that was just switched on is busy enough.
+    settle: Duration,
+    /// Before a message to Discord is tried again, times the number of tries so far.
+    pub again: Duration,
+    /// The longest wait Discord may ask for.
+    pub longest: Duration,
+}
+
+impl Default for Pace {
+    fn default() -> Self {
+        // For tests, which cannot wait that long; not in a released program.
+        let test = std::env::var("AMBAR_TEST_PACE_MS").ok().filter(|_| cfg!(debug_assertions)).and_then(|ms| ms.parse().ok());
+        if let Some(ms) = test.map(Duration::from_millis) {
+            return Pace { recheck: ms, settle: ms, again: ms, longest: ms };
+        }
+        Pace {
+            recheck: Duration::from_secs(30),
+            settle: Duration::from_secs(60),
+            again: Duration::from_secs(10),
+            longest: Duration::from_secs(60),
+        }
+    }
+}
+
+/// A running host rewrites its state file every 30 s ([`Pace`]); an older one belongs to a host that is gone.
 pub const STATE_FRESH_SECS: i64 = 3 * 30;
 const CONFIG: &str = "host.json";
 const STATE: &str = "host-state.json";
@@ -61,6 +97,32 @@ pub struct HostConfig {
     /// Unix seconds of the last successful backup (`ambar backup --to DIR`).
     #[serde(default)]
     pub last_backup: Option<i64>,
+    #[serde(default)]
+    pub daily_backup: Option<DailyBackup>,
+    #[serde(default)]
+    pub discord: Option<Discord>,
+}
+
+impl HostConfig {
+    /// Takes over what others may have changed since these settings were read: a backup, the app or a
+    /// command in another process.
+    fn keep_what_is_not_ours(&mut self, disk: HostConfig) {
+        self.last_backup = disk.last_backup;
+        self.daily_backup = disk.daily_backup;
+        self.discord = disk.discord;
+    }
+}
+
+/// The daily backup for the app and `--json`: null, or `{to, last, error, same_disk}`.
+pub fn daily_backup_view(data: &Path, cfg: &HostConfig) -> Value {
+    cfg.daily_backup
+        .as_ref()
+        .map_or(Value::Null, |d| json!({"to": d.to, "last": d.last, "error": d.error, "same_disk": crate::daily::same_disk(data, &d.to)}))
+}
+
+/// The Discord connection for the app and `--json`: null, or `{lang, error}`. Never the webhook.
+pub fn discord_view(cfg: &HostConfig) -> Value {
+    cfg.discord.as_ref().map_or(Value::Null, |d| json!({"lang": d.lang, "error": d.error}))
 }
 
 /// What a running host writes about itself for other processes.
@@ -105,6 +167,18 @@ pub fn update_config(data: &Path, f: impl FnOnce(&mut HostConfig)) -> Result<Hos
     })
 }
 
+/// The settings of the server in `data`, or what is missing.
+pub fn settings(data: &Path) -> Result<HostConfig> {
+    if !Server::is_initialised(data) {
+        return Err(AmbarError::new(Code::NotFound, format!("{} does not hold an Ambar server.", data.display()))
+            .hint("Run this on the computer that hosts the server, or give the server's data folder with --data DIR."));
+    }
+    read_config(data).ok_or_else(|| {
+        AmbarError::new(Code::NotFound, format!("No host settings in {}.", data.display()))
+            .hint("Start the server once with `ambar host`, then try again.")
+    })
+}
+
 /// Runs `f` holding an exclusive lock on `<data>/host.json.lock`, across processes.
 fn with_config_lock<T>(data: &Path, f: impl FnOnce() -> Result<T>) -> Result<T> {
     use fs2::FileExt;
@@ -117,13 +191,26 @@ fn with_config_lock<T>(data: &Path, f: impl FnOnce() -> Result<T>) -> Result<T> 
 }
 
 /// Writes through a temporary file with a name of its own, then renames it into place, so readers
-/// never see half a file and two writers never share a temporary.
+/// never see half a file and two writers never share a temporary. On Unix only this user may read
+/// it: host.json holds the webhook.
 fn write_json<T: Serialize>(path: &Path, v: &T) -> Result<()> {
     static SEQ: AtomicU64 = AtomicU64::new(0);
     let name = path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
     let tmp = path.with_file_name(format!(".{name}.{}.{}.tmp", std::process::id(), SEQ.fetch_add(1, Ordering::Relaxed)));
-    std::fs::write(&tmp, serde_json::to_vec_pretty(v)?)?;
-    std::fs::rename(&tmp, path).inspect_err(|_| {
+    let bytes = serde_json::to_vec_pretty(v)?;
+    // Left by a process with this id that was killed; its permissions are not ours.
+    let _ = std::fs::remove_file(&tmp);
+    let mut new = std::fs::OpenOptions::new();
+    new.write(true).create_new(true);
+    #[cfg(unix)]
+    std::os::unix::fs::OpenOptionsExt::mode(&mut new, 0o600);
+    let write = || {
+        let mut f = new.open(&tmp)?;
+        f.write_all(&bytes)?;
+        // Settings must survive a power cut; the state is written again every 30 s.
+        if name != STATE { f.sync_all() } else { Ok(()) }
+    };
+    write().and_then(|()| std::fs::rename(&tmp, path)).inspect_err(|_| {
         let _ = std::fs::remove_file(&tmp);
     })?;
     Ok(())
@@ -195,6 +282,9 @@ pub struct Host {
     /// One refresh at a time, so an older look at the network never overwrites a newer one.
     refreshing: Mutex<()>,
     wake: tokio::sync::Notify,
+    /// The last change of every project that Discord was told about, or did not need to be.
+    told: Mutex<HashMap<i64, u64>>,
+    pace: Pace,
 }
 
 pub fn computer_name() -> String {
@@ -269,7 +359,9 @@ impl Host {
             mode: opts.mode.or(old.as_ref().map(|c| c.mode)).unwrap_or_default(),
             extra: opts.extra.or(old.as_ref().map(|c| c.extra.clone())).unwrap_or_default(),
             gui: gui.or(old.as_ref().map(|c| c.gui)).unwrap_or(false),
-            last_backup: old.as_ref().and_then(|c| c.last_backup),
+            last_backup: None,
+            daily_backup: None,
+            discord: None,
         };
         let password = opts.password.filter(|p| !p.0.is_empty());
         let locked = || {
@@ -304,8 +396,8 @@ impl Host {
         // Under the lock, and on top of what is on disk now: a backup may have just recorded itself.
         let cfg = with_config_lock(&data, || {
             let mut cfg = cfg;
-            if let Some(now) = read_config(&data) {
-                cfg.last_backup = now.last_backup.or(cfg.last_backup);
+            if let Some(disk) = read_config(&data).or(old) {
+                cfg.keep_what_is_not_ours(disk);
             }
             write_json(&data.join(CONFIG), &cfg)?;
             Ok(cfg)
@@ -315,6 +407,8 @@ impl Host {
             server.first_password(&cfg.user, &p)?;
         }
         remember_data_dir(&data);
+        // Nothing can be submitted before it serves.
+        let told = Mutex::new(crate::discord::heads(&server)?);
         let host = Arc::new(Host {
             server,
             data,
@@ -323,6 +417,8 @@ impl Host {
             current: Mutex::new(Current::default()),
             refreshing: Mutex::new(()),
             wake: tokio::sync::Notify::new(),
+            told,
+            pace: Pace::default(),
         });
         host.refresh();
         Ok(host)
@@ -426,9 +522,58 @@ impl Host {
         self: Arc<Self>,
         shutdown: impl Future<Output = ()> + Send + 'static,
         on_change: impl Fn(&[String]) + Send + 'static,
+        ready: Option<tokio::sync::oneshot::Sender<()>>,
+    ) -> Result<()> {
+        let (stop, stopped) = tokio::sync::oneshot::channel::<()>();
+        let announcing = tokio::spawn(self.clone().announce(stopped));
+        let r = self.serve(shutdown, on_change, ready).await;
+        drop(stop);
+        // It holds the server, and with it the data directory. It ends at once: see `announce`.
+        let _ = announcing.await;
+        r
+    }
+
+    /// Tells Discord what is submitted, until `stopped`. The slow part has neither the server nor
+    /// anybody waiting for it, except the next announcement: what is submitted meanwhile is read once
+    /// Discord is through with the messages before it.
+    async fn announce(self: Arc<Self>, mut stopped: tokio::sync::oneshot::Receiver<()>) {
+        loop {
+            tokio::select! {
+                _ = &mut stopped => return,
+                _ = self.server.submitted() => {}
+            }
+            let me = self.clone();
+            let news = tokio::task::spawn_blocking(move || {
+                // From the disk: Discord may have been connected a moment ago.
+                let cfg = read_config(&me.data).unwrap_or_else(|| me.cfg());
+                crate::discord::news(&me.server, &mut me.told.lock().unwrap_or_else(|e| e.into_inner()), cfg.discord)
+            });
+            let Ok(Some((discord, messages))) = news.await else { continue };
+            let (done, finished) = tokio::sync::oneshot::channel::<()>();
+            let (data, pace) = (self.data.clone(), self.pace);
+            let posting = std::thread::Builder::new().name("discord".into()).spawn(move || {
+                // Dropped when this ends, in whatever way.
+                let _done = done;
+                crate::discord::deliver(&data, &discord, &messages, &pace);
+            });
+            if let Err(e) = posting {
+                tracing::warn!("Discord: {e}");
+            }
+            tokio::select! {
+                _ = &mut stopped => return,
+                _ = finished => {}
+            }
+        }
+    }
+
+    async fn serve(
+        self: Arc<Self>,
+        shutdown: impl Future<Output = ()> + Send + 'static,
+        on_change: impl Fn(&[String]) + Send + 'static,
         mut ready: Option<tokio::sync::oneshot::Sender<()>>,
     ) -> Result<()> {
         tokio::pin!(shutdown);
+        let started = Instant::now();
         let mut seen = self.addresses();
         let result = loop {
             let (listen, serving_gen) = {
@@ -462,9 +607,12 @@ impl Host {
                             Err(e) => Err(AmbarError::internal(e)),
                         };
                     }
-                    _ = tokio::time::sleep(RECHECK) => {
+                    _ = tokio::time::sleep(self.pace.recheck) => {
                         let me = self.clone();
                         let _ = tokio::task::spawn_blocking(move || me.refresh()).await;
+                        if started.elapsed() >= self.pace.settle {
+                            crate::daily::start_if_due(&self.data, &self.cfg());
+                        }
                     }
                     _ = self.wake.notified() => {}
                 }
@@ -654,6 +802,166 @@ mod tests {
         let names: Vec<_> = std::fs::read_dir(&dir).unwrap().map(|e| e.unwrap().file_name().into_string().unwrap()).collect();
         assert!(names.iter().all(|n| !n.ends_with(".tmp")), "{names:?}");
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// What a start of the host keeps is what is on disk at that moment.
+    #[test]
+    fn a_start_keeps_the_backup_and_discord_settings() {
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::write(
+            dir.path().join(CONFIG),
+            r#"{"name":"S","user":"u","port":7421,"last_backup":7,"daily_backup":{"to":"E:/b","last":9,"error":{"code":"a_new_one","message":"m"}},
+                "discord":{"webhook":"https://discord.com/api/webhooks/1/geheim","lang":"tr"}}"#,
+        )
+        .unwrap();
+        let mut cfg = HostConfig {
+            name: "New".into(),
+            user: "u".into(),
+            port: 1,
+            mode: Mode::Lan,
+            extra: vec![],
+            gui: true,
+            last_backup: Some(1),
+            daily_backup: None,
+            discord: None,
+        };
+        cfg.keep_what_is_not_ours(read_config(dir.path()).unwrap());
+        write_json(&dir.path().join(CONFIG), &cfg).unwrap();
+        let c = read_config(dir.path()).unwrap();
+        assert_eq!((c.name.as_str(), c.port, c.mode, c.last_backup), ("New", 1, Mode::Lan, Some(7)));
+        assert_eq!(c.daily_backup.as_ref().unwrap().last, Some(9));
+        assert_eq!(c.discord.as_ref().unwrap().webhook.0, "https://discord.com/api/webhooks/1/geheim");
+        // What is shown, and what might end up in a log, does not have the secret.
+        assert_eq!(discord_view(&c), json!({"lang": "tr", "error": null}));
+        assert!(!format!("{c:?}").contains("geheim"));
+        let v = daily_backup_view(dir.path(), &c);
+        assert_eq!((v["to"].as_str(), v["last"].as_i64(), v["error"]["message"].as_str()), (Some("E:/b"), Some(9), Some("m")));
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            assert_eq!(std::fs::metadata(dir.path().join(CONFIG)).unwrap().permissions().mode() & 0o777, 0o600);
+        }
+        // Switched off elsewhere since these settings were read: it stays off.
+        update_config(dir.path(), |c| (c.daily_backup, c.discord) = (None, None)).unwrap();
+        cfg.keep_what_is_not_ours(read_config(dir.path()).unwrap());
+        assert!(cfg.daily_backup.is_none() && cfg.discord.is_none());
+    }
+
+    /// A real host in this process, on loopback, with real submits: each is announced once and in
+    /// order, a crowd as one, and a Discord that does not answer holds up nothing, not even the end.
+    #[test]
+    fn submits_are_announced() {
+        use crate::discord::mock::{Webhook, title};
+        use ambar_client::{Ctx, Home, SubmitOpts, Workspace};
+        use std::sync::mpsc;
+
+        let tmp = tempfile::tempdir().unwrap();
+        let data = tmp.path().join("data");
+        Server::init(&data, "S").unwrap();
+        let port = std::net::TcpListener::bind("127.0.0.1:0").unwrap().local_addr().unwrap().port();
+        std::fs::write(data.join(CONFIG), format!(r#"{{"name":"S","user":"boss","port":{port}}}"#)).unwrap();
+        let server = Server::open(&data).unwrap();
+        // Never refreshed: this process may see a Tailscale that tests must not listen on.
+        let ms = Duration::from_millis(10);
+        let host = Arc::new(Host {
+            told: Mutex::new(crate::discord::heads(&server).unwrap()),
+            server,
+            data: data.clone(),
+            created: false,
+            cfg: Mutex::new(read_config(&data).unwrap()),
+            current: Mutex::new(Current { listen: listen_set(Mode::Default, port, &Tailscale::default(), &[]), ..Current::default() }),
+            refreshing: Mutex::new(()),
+            wake: tokio::sync::Notify::new(),
+            pace: Pace { recheck: Duration::from_secs(3600), settle: ms, again: ms, longest: ms },
+        });
+        let rt = tokio::runtime::Runtime::new().unwrap();
+        let (stop, stopped) = tokio::sync::oneshot::channel::<()>();
+        let running = rt.spawn(host.clone().run_ready(async { drop(stopped.await) }, |_| {}, None));
+        wait_listening(port).unwrap();
+
+        let home = Home::at(tmp.path().join("home"));
+        let (token, user) = host.server.owner_session("boss", "pc").unwrap();
+        let entry = ServerEntry {
+            server_id: host.server.info().server_id,
+            name: "S".into(),
+            user: user.name,
+            role: user.role,
+            addresses: vec!["127.0.0.1".into()],
+            port,
+        };
+        home.adopt(entry, host.server.fingerprint(), token).unwrap();
+        let project = |name: &str| {
+            let dir = tmp.path().join(name);
+            std::fs::create_dir(&dir).unwrap();
+            let ctx = Ctx { agent: (name == "Two").then(|| "robot".into()), ..Ctx::default() };
+            Workspace::create_in(&home, &dir, Some(name), None, None, ctx).unwrap()
+        };
+        let submit = |ws: &Workspace, message: &str| {
+            std::fs::write(ws.root().join(format!("{message}.txt")), message).unwrap();
+            ws.submit(message, &[], SubmitOpts::default()).unwrap().change
+        };
+        let told = || host.told.lock().unwrap().values().sum::<u64>();
+        let until = |what: &dyn Fn() -> bool| {
+            let start = Instant::now();
+            while !what() {
+                assert!(start.elapsed() < Duration::from_secs(20));
+                std::thread::sleep(ms);
+            }
+        };
+
+        // Before Discord is connected: passed over for good.
+        let one = project("One");
+        submit(&one, "early");
+        until(&|| told() == 1);
+
+        // "slow" and "last" below get no answer until the test says so.
+        let (answer, answers) = mpsc::channel::<u16>();
+        let hook = Webhook::start(move |n| (if n == 3 || n == 5 { answers.recv().unwrap() } else { 204 }, String::new()));
+        let args = serde_json::from_value(json!({"webhook": hook.url})).unwrap();
+        crate::discord::op(&data, args).unwrap();
+        submit(&one, "second");
+        hook.wait(2);
+        // A project made while the host runs is announced from its first change.
+        let two = project("Two");
+        submit(&two, "first");
+        let seen = hook.wait(3);
+        assert_eq!((title(&seen[1]), title(&seen[2])), ("boss submitted to One", "boss submitted to Two"));
+        let embed = |n: usize, seen: &[Value]| seen[n]["embeds"][0].clone();
+        let e = embed(1, &seen);
+        assert_eq!((e["description"].as_str(), e["footer"]["text"].as_str()), (Some("second\n\n1 file: second.txt"), Some("Change #2")));
+        // `create` wrote the .ambarignore.
+        let e = embed(2, &seen);
+        assert_eq!(e["description"], "first\n\n2 files: .ambarignore, first.txt");
+        assert_eq!(e["footer"]["text"], "Change #1 · AI agent: robot");
+
+        // Discord takes its time over one: the others go on, and are announced together, per project.
+        submit(&one, "slow");
+        hook.wait(4);
+        for i in 0..7 {
+            submit(&one, &format!("crowd {i}"));
+        }
+        assert_eq!(hook.seen().len(), 4);
+        answer.send(204).unwrap();
+        let seen = hook.wait(5);
+        assert_eq!((title(&seen[3]), title(&seen[4])), ("boss submitted to One", "7 new changes in One"));
+        let e = embed(4, &seen);
+        assert!(e["description"].as_str().unwrap().starts_with("After 2 earlier ones:\n**#6** boss: crowd 2\n"), "{e}");
+        assert_eq!(e["footer"]["text"], "Changes #4 to #10");
+        std::thread::sleep(ms * 20);
+        assert_eq!(hook.seen().len(), 5, "nothing twice");
+
+        // The end does not wait for Discord, and leaves the data directory free for the next host.
+        submit(&two, "last");
+        hook.wait(6);
+        stop.send(()).unwrap();
+        let start = Instant::now();
+        rt.block_on(running).unwrap().unwrap();
+        assert!(start.elapsed() < Duration::from_secs(10), "{:?}", start.elapsed());
+        drop((host, one, two));
+        drop(Server::open(&data).unwrap());
+        // What was on its way is finished behind its back, and an error is still kept.
+        answer.send(404).unwrap();
+        until(&|| read_config(&data).unwrap().discord.unwrap().error.is_some_and(|e| e.code == Code::NotFound));
     }
 
     #[test]

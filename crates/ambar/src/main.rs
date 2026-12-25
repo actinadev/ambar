@@ -2,6 +2,8 @@
 
 mod aisetup;
 mod cli;
+mod daily;
+mod discord;
 mod doctor;
 mod gui;
 mod host;
@@ -14,6 +16,8 @@ mod service;
 mod setup;
 mod term;
 mod thumb;
+mod update;
+mod web;
 #[cfg(windows)]
 mod win;
 #[cfg(any(windows, target_os = "macos"))]

@@ -52,6 +52,7 @@ pub const OPS: &[&str] = &[
     "backup",
     "verify",
     "gc",
+    "discord",
     "doctor",
     "ai_setup",
     "plugin_install",
@@ -400,11 +401,24 @@ struct NameArgs {
 }
 
 #[derive(Deserialize)]
-struct DataArgs {
+struct BackupArgs {
     #[serde(default)]
     to: Option<String>,
     #[serde(default)]
+    daily: Option<bool>,
+    #[serde(default)]
     data: Option<String>,
+}
+
+#[derive(Deserialize)]
+struct DataArgs {
+    #[serde(default)]
+    data: Option<String>,
+}
+
+/// The data directory of the server this computer hosts, unless another one is given.
+fn data_dir(ctx: &OpCtx, data: Option<&str>) -> PathBuf {
+    data.map(|d| ctx.resolve(d)).unwrap_or_else(crate::host::hosted_data_dir)
 }
 
 #[derive(Deserialize)]
@@ -610,23 +624,18 @@ pub fn dispatch(op: &str, args: Value, ctx: &OpCtx) -> Result<Value> {
             admin(ctx, a.server.as_deref())?.revoke(&a.name)?;
             Ok(json!({}))
         }
-        "backup" | "verify" | "gc" => {
+        "backup" => {
+            let a: BackupArgs = parse(op, args)?;
+            crate::daily::op(&data_dir(ctx, a.data.as_deref()), a.to.map(|t| ctx.resolve(&t)), a.daily)
+        }
+        "verify" | "gc" => {
             let a: DataArgs = parse(op, args)?;
-            let data = a.data.as_deref().map(|d| ctx.resolve(d)).unwrap_or_else(crate::host::hosted_data_dir);
-            let r = match op {
-                "backup" => {
-                    let to = a.to.ok_or_else(|| AmbarError::invalid("backup needs a destination: --to DIR"))?;
-                    let r = ambar_server::maintenance::backup(&data, &ctx.resolve(&to))?;
-                    if r.problems.is_empty() {
-                        // Shown by the app, which reminds when there is no recent backup.
-                        let _ = crate::host::update_config(&data, |c| c.last_backup = Some(crate::host::now()));
-                    }
-                    r
-                }
-                "verify" => ambar_server::maintenance::verify(&data)?,
-                _ => ambar_server::maintenance::gc(&data)?,
-            };
-            to_value(r)
+            let data = data_dir(ctx, a.data.as_deref());
+            to_value(if op == "verify" { ambar_server::maintenance::verify(&data)? } else { ambar_server::maintenance::gc(&data)? })
+        }
+        "discord" => {
+            let a: crate::discord::Args = parse_secret(op, args)?;
+            crate::discord::op(&data_dir(ctx, a.data.as_deref()), a)
         }
         "doctor" => to_value(crate::doctor::run(ctx)),
         "ai_setup" => {
@@ -735,6 +744,8 @@ mod tests {
             ("join", json!({"link": "x", "password": {"90210123": 1}})),
             ("set_password", json!({"current": "90210123", "new": 90210123})),
             ("set_password", json!({"current": "90210123"})),
+            ("discord", json!({"webhook": ["90210123"]})),
+            ("discord", json!({"lang": "90210123"})),
         ] {
             let e = dispatch(op, args, &ctx).unwrap_err();
             assert!(!serde_json::to_string(&e).unwrap().contains("90210123"), "{op}: {e:?}");

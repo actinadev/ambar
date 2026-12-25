@@ -20,7 +20,7 @@ asset'i aynı anda yalnızca bir kişinin değiştirmesine izin verir.** Ücrets
 
 > [!NOTE]
 > Ambar 0.1 yeni bir program. [Sıkı test ediliyor](#nasıl-test-ediliyor) ama henüz onunla oyun çıkarmış bir stüdyo yok. Başka bir
-> diske yedek al: *Sunucu > Şimdi yedekle*.
+> diske yedek al: *Sunucu > Her gün yedekle*.
 
 ## Kurulum
 
@@ -160,6 +160,9 @@ Aynı program eksiksiz bir komut satırıdır.
 | `ambar history` · `ambar rollback 41` | Geçmişe bak; o hale dön, göndermeden önce incele |
 | `ambar shelve -m "yarım"` | İşi göndermeden sunucuda beklet |
 | `ambar host` · `ambar invite AD` | Sunucuyu terminalde çalıştır; birini davet et |
+| `ambar backup --to D:\Yedek --daily` | Sunucuyu şimdi ve bundan sonra her gün yedekle |
+| `ambar discord connect` | Her gönderimi Discord kanalına yaz |
+| `ambar update` | Son sürümü kur |
 | `ambar doctor` | Neyin bozuk olduğunu ve nasıl düzeleceğini söyler |
 
 ## Diğerlerinden farkı ne?
@@ -189,8 +192,8 @@ kapatınca Ambar saatin yanında çalışmayı sürdürür, istersen bilgisayarl
 <details>
 <summary><b>Sunucunun diski bozulursa ne olur?</b></summary>
 
-Yedek yoksa geçmiş gider; dosyaların şu anki hali herkesin kendi bilgisayarında durur. *Sunucu > Şimdi yedekle* her şeyi başka
-bir diske kopyalar, sonraki sefer yalnızca yenileri ekler.
+Yedek yoksa geçmiş gider; dosyaların şu anki hali herkesin kendi bilgisayarında durur. *Sunucu > Her gün yedekle* her şeyi başka
+bir diske kopyalar, sonra her gün kendiliğinden yalnızca yenileri ekler. Disk takılı değilse Ambar söyler.
 </details>
 
 <details>
@@ -228,6 +231,21 @@ sürümler hiç silinmez, yani sunucunun diski zamanla dolar.
 - Dal (branch) ve klasör bazında yetki yok.
 - Eski sürümler ayıklanamıyor.
 - Sembolik linkler sürümlenmiyor.
+</details>
+
+<details>
+<summary><b>Nasıl güncellerim?</b></summary>
+
+Yeni sürüm çıkınca Ambar haber verir; *Güncelle*ye basınca kurar ve yeniden başlar. Ya da `ambar update` yaz. Sana sormadan
+hiçbir şey kurulmaz, bildirimi *Ayarlar*dan kapatabilirsin. 0.1.0 sürümünde bu yok: onu [yukarıdaki gibi](#kurulum) yeniden
+kur; projelerin ve sunucun olduğu gibi kalır.
+</details>
+
+<details>
+<summary><b>Discord'a haber verebilir mi?</b></summary>
+
+Evet. Sunucu bilgisayarında *Sunucu* sayfasına bir Discord webhook adresi yapıştır. Bundan sonra her gönderim o kanala
+yazılır: kim, hangi proje, açıklaması ve dosyaları.
 </details>
 
 <details>

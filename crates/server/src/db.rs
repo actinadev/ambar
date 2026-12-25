@@ -1656,6 +1656,11 @@ pub fn history(c: &Connection, project: i64, path: Option<&str>, before: Option<
     }
 }
 
+pub fn change_paths(c: &Connection, project: i64, n: u64, most: u64) -> Result<Vec<String>> {
+    let mut st = c.prepare_cached("SELECT path FROM revisions WHERE project = ?1 AND change = ?2 ORDER BY path_key LIMIT ?3").sql()?;
+    st.query_map(params![project, i(n), i(most)], |r| r.get(0)).sql()?.collect::<rusqlite::Result<_>>().sql()
+}
+
 pub fn change(c: &Connection, project: i64, n: u64) -> Result<ChangeDetail> {
     poll(c, project)?;
     let info = c

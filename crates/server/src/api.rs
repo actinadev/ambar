@@ -755,10 +755,13 @@ async fn submit(State(s): S, h: HeaderMap, p: std::result::Result<Path<String>, 
             keep_locks,
             nonce: &nonce,
         };
-        s.db.write(|tx| {
+        let change = s.db.write(|tx| {
             u.recheck(tx)?;
             db::submit(tx, &ctx, &files, problems, now())
-        })
+        })?;
+        // Here and not after the await: a client that hangs up now has submitted all the same.
+        s.submitted.notify_one();
+        Ok(change)
     })
     .await?;
     Ok(Json(SubmitReply { change }))

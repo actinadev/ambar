@@ -7,6 +7,7 @@ import { startServer, oldServerNotice } from './actions.js';
 import { inviteForm, viaTailscale } from './invite.js';
 import { passwordField, newPassword, loginError, forgot, forgetServer } from './auth.js';
 import { lookControls, installApp } from './settings.js';
+import { updateNotice } from './update.js';
 
 function page(...kids) {
   return h('main', { class: 'start', id: 'main' }, kids);
@@ -37,7 +38,7 @@ export function StartView() {
     h('div', { class: 'start-in' + (first ? ' first' : '') },
       h('header', { class: 'start-head' }, h('span', { class: 'logo' }, icon('logo')), h('div', null, h('h1', null, 'Ambar'), h('p', null, t('start.tagline')))),
       !s.hosting && s.hosting_error ? errorPanel(new OpError(s.hosting_error), again, t('host.error')) : null,
-      oldServerNotice(),
+      updateNotice(), oldServerNotice(),
       known, servers,
       h('section', { class: 'known' }, h('h2', null, t(first ? 'start.first' : 'start.else')), choices),
       h('footer', { class: 'start-foot' }, lookControls(),
@@ -109,7 +110,7 @@ export function HostView() {
     }, 5000);
     const radio = (value, extra, badge) => h('label', { class: 'radio' },
       h('input', { type: 'radio', name: 'mode', value, checked: H.mode === value, onchange: () => { H.mode = value; } }),
-      h('span', { class: 'b' }, h('span', { class: 't' }, t('mode.' + value), badge), h('span', { class: 'd' }, t('mode.' + value + '.long')), extra));
+      h('span', { class: 'b' }, h('span', { class: 't' }, t('mode.' + value), badge), h('span', { class: 'd' }, t('mode.' + value + '.long', { port: 7420 })), extra));
     return h('form', { class: 'form', novalidate: true, onsubmit: (e) => {
       e.preventDefault();
       if (!H.name.trim()) { name.setError(t('required')); return; }

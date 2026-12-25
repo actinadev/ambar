@@ -15,6 +15,9 @@ fn main() {
             let out = Path::new(&std::env::var("OUT_DIR").unwrap()).join("ambar.res");
             std::fs::write(&out, resources()).unwrap();
             println!("cargo:rustc-link-arg-bins={}", out.display());
+            // The main thread gets 1 MiB on Windows and 8 elsewhere; clap needs more than one for this many
+            // commands in a debug build.
+            println!("cargo:rustc-link-arg-bins=/STACK:8388608");
         } else {
             // Works without: no icon, and an older start-up path instead of the manifest's console policy.
             println!("cargo:warning=no icon and manifest are embedded for this toolchain");

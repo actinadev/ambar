@@ -6,6 +6,7 @@ import { S, op, act, post, ws, isAdmin, openInFolder, loading, errorPanel, hooks
 import { pageHead, view, panelBox } from './page.js';
 import { themeSetting, setTheme } from './theme.js';
 import { submitsOn, setSubmits } from './notify.js';
+import { updatePanel } from './update.js';
 
 export function lookControls() {
   return [
@@ -97,7 +98,7 @@ export function SettingsView(params) {
         checkbox(t('set.notify.submits'), submitsOn(), setSubmits, t('set.notify.submits.long')),
         h('p', { class: 'help' }, t('set.notify.locks'))),
       install,
-      h('p', { class: 'help' }, 'Ambar ', a && a.version || S.start && S.start.version || ''),
+      updatePanel(),
     ];
   }
 

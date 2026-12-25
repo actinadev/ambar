@@ -337,10 +337,25 @@ pub enum Cmd {
     },
     /// Copy the server's data (incremental, safe while it runs).
     Backup {
-        #[arg(long)]
-        to: String,
+        /// The folder of the backup, best on another disk.
+        #[arg(long, value_name = "DIR", required_unless_present = "stop_daily")]
+        to: Option<String>,
+        /// Also make one there every day while the server runs.
+        #[arg(long, requires = "to")]
+        daily: bool,
+        /// Make no more daily backups. The ones there are stay.
+        #[arg(long, conflicts_with_all = ["to", "daily"])]
+        stop_daily: bool,
         #[arg(long)]
         data: Option<String>,
+    },
+    /// Announce every submit in a Discord channel.
+    Discord {
+        /// Data directory (default: the one this computer hosts).
+        #[arg(long, global = true)]
+        data: Option<String>,
+        #[command(subcommand)]
+        cmd: Option<DiscordCmd>,
     },
     /// Check every stored chunk and file of the server.
     Verify {
@@ -376,6 +391,12 @@ pub enum Cmd {
         /// Undo the installation. Servers, projects and settings stay.
         #[arg(long)]
         remove: bool,
+    },
+    /// Replace this program by the latest release of Ambar.
+    Update {
+        /// Only look whether there is a new one.
+        #[arg(long)]
+        check: bool,
     },
     /// Open the app.
     Ui {
@@ -428,6 +449,23 @@ pub enum PasswordCmd {
         #[arg(long)]
         password_stdin: bool,
     },
+}
+
+#[derive(Subcommand, Debug)]
+pub enum DiscordCmd {
+    /// Connect a channel. Asks for its webhook URL: in Discord, channel settings, Integrations, Webhooks.
+    Connect {
+        /// The language of the announcements (default: en, or the one from before).
+        #[arg(long, value_enum)]
+        lang: Option<crate::discord::Lang>,
+        /// Read the webhook URL from a line of standard input instead of asking.
+        #[arg(long)]
+        webhook_stdin: bool,
+    },
+    /// Post a test message.
+    Test,
+    /// Announce nothing any more.
+    Off,
 }
 
 #[derive(Subcommand, Debug)]
@@ -602,13 +640,25 @@ pub fn to_op(cmd: &Cmd, cwd: &Path) -> Result<(&'static str, Value)> {
         ),
         Cmd::Users { server } => ("users", json!({"server": server.server})),
         Cmd::Revoke { name, server } => ("revoke", json!({"name": name, "server": server.server})),
-        Cmd::Backup { to, data } => ("backup", json!({"to": to, "data": data})),
+        Cmd::Backup { stop_daily: true, data, .. } => ("backup", json!({"daily": false, "data": data})),
+        Cmd::Backup { to, daily, data, .. } => ("backup", json!({"to": to, "daily": daily.then_some(true), "data": data})),
+        // The webhook is added by `dispatch_asking`.
+        Cmd::Discord { data, cmd: Some(DiscordCmd::Connect { lang, .. }) } => ("discord", json!({"lang": lang, "data": data})),
+        Cmd::Discord { data, cmd: Some(DiscordCmd::Test) } => ("discord", json!({"test": true, "data": data})),
+        Cmd::Discord { data, cmd: Some(DiscordCmd::Off) } => ("discord", json!({"off": true, "data": data})),
+        Cmd::Discord { data, cmd: None } => ("discord", json!({"data": data})),
         Cmd::Verify { data } => ("verify", json!({"data": data})),
         Cmd::Gc { data } => ("gc", json!({"data": data})),
         Cmd::Doctor => ("doctor", json!({})),
         Cmd::Ai { cmd: AiCmd::Setup { folder } } => ("ai_setup", json!({"dir": folder})),
         Cmd::Plugin { cmd: PluginCmd::Install { engine } } => ("plugin_install", json!({"engine": engine_json(*engine)})),
-        Cmd::Password { cmd: Some(_), .. } | Cmd::Host(_) | Cmd::Service { .. } | Cmd::Mcp | Cmd::Setup { .. } | Cmd::Ui { .. } => {
+        Cmd::Password { cmd: Some(_), .. }
+        | Cmd::Host(_)
+        | Cmd::Service { .. }
+        | Cmd::Mcp
+        | Cmd::Setup { .. }
+        | Cmd::Update { .. }
+        | Cmd::Ui { .. } => {
             return Err(AmbarError::internal("not an op"));
         }
     })
@@ -658,6 +708,7 @@ pub fn run(cli: Cli) -> i32 {
             return finish(&cli, &term, "password_reset", password_reset(name, data.as_deref(), *password_stdin, &cwd));
         }
         Cmd::Setup { remove } => return finish(&cli, &term, "setup", crate::setup::run(*remove)),
+        Cmd::Update { check } => return finish(&cli, &term, "update", crate::update::command(*check)),
         Cmd::Ui { port, no_browser } => {
             return finish(&cli, &term, "ui", crate::gui::run(*port, !no_browser, cli.agent.clone()).map(|_| Value::Null));
         }
@@ -681,6 +732,9 @@ pub fn run(cli: Cli) -> i32 {
             if cli.json {
                 println!("{}", ops::envelope(&Ok(data)));
             } else {
+                if matches!(cmd, Cmd::Discord { cmd: Some(DiscordCmd::Test), .. }) {
+                    println!("The test message is in the channel.");
+                }
                 render(op, &data, &term, &cwd);
             }
             code
@@ -698,6 +752,8 @@ fn finish(cli: &Cli, term: &Term, op: &str, r: Result<Value>) -> i32 {
                 render_service(&v, term);
             } else if op == "setup" {
                 render_setup(&v);
+            } else if op == "update" {
+                println!("{}", update_text(&v));
             } else if op == "password_reset" {
                 println!("{} has a new password and was signed out everywhere.", v["name"].as_str().unwrap_or_default());
             }
@@ -766,6 +822,11 @@ fn dispatch_asking(cmd: &Cmd, op: &'static str, mut args: Value, ctx: &OpCtx) ->
                 let user = account["user"]["name"].as_str().unwrap_or_default().to_string();
                 args["new"] = json!(term::ask_new_password("New password: ", |p| ambar_server::check_password(&user, p))?);
             }
+        }
+        Cmd::Discord { cmd: Some(DiscordCmd::Connect { webhook_stdin, .. }), data } => {
+            // Nobody has to look for a webhook to learn that there is no server here.
+            ops::dispatch(op, json!({"data": data}), ctx)?;
+            args["webhook"] = json!(if *webhook_stdin { term::webhook_from_stdin()? } else { term::ask_webhook()? });
         }
         _ => {}
     }
@@ -974,6 +1035,17 @@ fn render_setup(v: &Value) {
         println!("Open Ambar from the Start menu, or type `ambar` in a new terminal.");
     } else {
         println!("Ambar is no longer installed. Servers, projects and settings were kept.");
+    }
+}
+
+fn update_text(v: &Value) -> String {
+    let latest = v["latest"].as_str().unwrap_or(env!("CARGO_PKG_VERSION"));
+    if let Some(new) = v["installed"].as_str() {
+        format!("Ambar {new} is installed. Restart Ambar to use it.")
+    } else if v["available"] == true {
+        format!("Ambar {latest} is available: run `ambar update`.")
+    } else {
+        format!("Ambar {latest} is the latest version.")
     }
 }
 
@@ -1450,6 +1522,7 @@ fn render(op: &str, v: &Value, t: &Term, cwd: &Path) {
             }
         }
         "revoke" => println!("Access revoked."),
+        "backup" if v.get("chunks").is_none() => println!("There are no daily backups any more. The last one stays where it is."),
         "backup" | "verify" | "gc" => {
             let Some(r) = de::<MaintenanceReport>(v) else { return fallback(v) };
             let what = match op {
@@ -1461,6 +1534,27 @@ fn render(op: &str, v: &Value, t: &Term, cwd: &Path) {
             if !r.problems.is_empty() {
                 println!("{}", t.paint(Style::Red, &format!("{} problems:", r.problems.len())));
                 list(&r.problems, 50, |p| println!("  {p}"));
+            }
+            if let Some(to) = v["daily"]["to"].as_str() {
+                println!("From now on there is one every day in {to}, while the server runs.");
+                if v["daily"]["same_disk"] == true {
+                    println!("{} the server is on the same disk. If that breaks, both are gone.", t.paint(Style::Yellow, "note:"));
+                }
+            }
+        }
+        "discord" => {
+            if v["on"] != true {
+                println!("Discord is not connected.");
+                next(t, "Announce every submit in a channel: ambar discord connect");
+                return;
+            }
+            let lang = if v["lang"] == "tr" { "Turkish" } else { "English" };
+            println!("Every submit is announced in your Discord channel, in {lang}.");
+            if let Some(e) = de::<AmbarError>(&v["error"]) {
+                println!("{} the last message was not posted: {}", t.paint(Style::Yellow, "problem:"), e.message);
+                if let Some(h) = e.hint {
+                    println!("{} {h}", t.paint(Style::Cyan, "hint:"));
+                }
             }
         }
         "doctor" => {
@@ -1609,6 +1703,10 @@ mod tests {
             (vec!["ambar", "role", "x", "viewer"], "set_role"),
             (vec!["ambar", "server-link"], "server_link"),
             (vec!["ambar", "invite", "x", "--reset"], "invite"),
+            (vec!["ambar", "backup", "--to", "d", "--daily"], "backup"),
+            (vec!["ambar", "discord"], "discord"),
+            (vec!["ambar", "discord", "connect", "--lang", "tr", "--webhook-stdin", "--data", "d"], "discord"),
+            (vec!["ambar", "discord", "--data", "d", "off"], "discord"),
         ] {
             let cli = Cli::try_parse_from(&args).unwrap();
             assert_eq!(to_op(cli.cmd.as_ref().unwrap(), &cwd).unwrap().0, op, "{args:?}");
@@ -1616,10 +1714,23 @@ mod tests {
         let cli = Cli::try_parse_from(["ambar", "--json", "-C", "x", "status", "--agent", "bot"]).unwrap();
         assert!(cli.json && cli.agent.as_deref() == Some("bot"));
         assert!(Cli::try_parse_from(["ambar", "host", "--lan", "--public"]).is_err());
-        // There is no way to put a password on the command line.
-        for args in [vec!["ambar", "login", "l", "p"], vec!["ambar", "login", "--password", "p"], vec!["ambar", "password", "p"]] {
+        // There is no way to put a password or a webhook on the command line.
+        for args in [
+            vec!["ambar", "login", "l", "p"],
+            vec!["ambar", "login", "--password", "p"],
+            vec!["ambar", "password", "p"],
+            vec!["ambar", "discord", "connect", "w"],
+            vec!["ambar", "discord", "connect", "--webhook", "w"],
+            vec!["ambar", "backup"],
+            vec!["ambar", "backup", "--daily"],
+            vec!["ambar", "backup", "--to", "d", "--stop-daily"],
+        ] {
             assert!(Cli::try_parse_from(&args).is_err(), "{args:?}");
         }
+        let args = |words: &[&str]| to_op(Cli::try_parse_from(words).unwrap().cmd.as_ref().unwrap(), &cwd).unwrap().1;
+        assert_eq!(args(&["ambar", "backup", "--to", "d"]), json!({"to": "d", "daily": null, "data": null}));
+        assert_eq!(args(&["ambar", "backup", "--stop-daily"]), json!({"daily": false, "data": null}));
+        assert_eq!(args(&["ambar", "discord", "test", "--data", "d"]), json!({"test": true, "data": "d"}));
         assert!(Cli::try_parse_from(["ambar", "password", "reset", "x", "--data", "d", "--password-stdin"]).is_ok());
         for op in ops::OPS {
             let name = ops::cli_name(op);
@@ -1754,6 +1865,16 @@ mod tests {
             assert_eq!(to_op(cli.cmd.as_ref().unwrap(), &cwd).unwrap().1["using"], "theirs");
         }
         assert!(Cli::try_parse_from(["ambar", "resolve", "a", "--using", "mine", "--theirs"]).is_err());
+    }
+
+    #[test]
+    fn what_an_update_did() {
+        let text = |installed: Value, latest: &str, available: bool| {
+            update_text(&json!({"installed": installed, "latest": latest, "available": available}))
+        };
+        assert_eq!(text(json!("0.2.0"), "0.2.0", true), "Ambar 0.2.0 is installed. Restart Ambar to use it.");
+        assert_eq!(text(Value::Null, "0.1.0", false), "Ambar 0.1.0 is the latest version.");
+        assert_eq!(text(Value::Null, "0.2.0", true), "Ambar 0.2.0 is available: run `ambar update`.");
     }
 
     #[test]

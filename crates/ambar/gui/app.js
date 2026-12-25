@@ -19,6 +19,7 @@ import { ShelvesView, TrashView } from './shelves.js';
 import { TeamView } from './team.js';
 import { ServerView } from './server.js';
 import { SettingsView } from './settings.js';
+import { updateNotice, watchUpdates } from './update.js';
 import { StartView, HostView, JoinView, SignInView, GetView, decodeLink } from './start.js';
 
 // [name, icon, view, only when]; null: a gap in the sidebar.
@@ -102,6 +103,7 @@ async function boot() {
   // The notification area and a second start of the app can hand over a link at any time.
   setInterval(async () => { if (S.app && !document.hidden) { await refreshApp(); takeLink(); } }, 5000);
   refreshHosting().then(() => updateShell());
+  watchUpdates(noticeGone);
   if (!await takeLink()) render();
 }
 
@@ -117,6 +119,13 @@ async function takeLink() {
   return true;
 }
 
+/** The start screen draws its notices only once. */
+function noticeGone() {
+  if (!shell && route.name === 'start' && !S.busy && !document.querySelector('dialog[open]')) render();
+}
+
+let over = false;
+
 function fatal(title, text) {
   clear(app).append(h('main', { class: 'fatal', id: 'main' },
     h('header', { class: 'start-head' }, h('span', { class: 'logo' }, icon('logo')), h('h1', null, 'Ambar')),
@@ -124,6 +133,7 @@ function fatal(title, text) {
 }
 
 function render() {
+  if (over) return;
   closeMenu();
   closeHelp();
   route = parseRoute(location.hash);
@@ -283,6 +293,8 @@ function updateShell() {
   const pw = passwordCard();
   clear(shell.card);
   if (pw) shell.card.append(pw);
+  const upd = updateNotice();
+  if (upd) shell.card.append(upd);
   updateBanners();
 }
 
@@ -487,7 +499,8 @@ function globalKeys(e) {
 
 Object.assign(hooks, {
   leave: closeWorkspace,
-  refreshNow, go, openWorkspace, updateShell, toggleLang,
+  refreshNow, go, openWorkspace, updateShell, toggleLang, noticeGone,
+  ended: (title, text) => { over = true; teardownShell(); fatal(title, text); },
   render: () => { teardownShell(); render(); },
   relabel: () => { document.documentElement.lang = lang(); teardownShell(); render(); },
   onBusy: () => {

@@ -31,6 +31,10 @@ not in a public issue.
   user (DPAPI), so a copy of the file is useless elsewhere; on Linux and macOS only its file mode (`0600`) protects it.
 - A backup contains the password hashes, and `ambar.db.before-v2*` in the data directory the token hashes from before
   the upgrade. Treat both like the server itself; delete those copies once you are happy with the new version.
+- The address of a Discord webhook lets anybody post to that channel. It is stored in `host.json` on the host PC, and neither
+  members nor logs ever see it. What is submitted (names, messages, file names) then also goes to Discord.
+- Updates are trusted because they come from this repository over HTTPS and match the checksum next to them; releases are
+  not signed. Ambar asks GitHub for the latest version about once a day (nothing else is sent), and installs only when told to.
 - Members can read all projects of a server. There are no per-folder permissions yet.
 - An AI agent with shell access can run any `ambar` command its user can. The MCP tools leave out administration on
   purpose, but they are a convenience, not a sandbox.

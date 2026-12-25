@@ -91,6 +91,7 @@ h2 { font-size: 14px; }
 h3 { font-size: 13px; }
 p, ul, ol, dl, dd, figure { margin: 0; }
 ul, ol { padding: 0; }
+.howto { padding-left: 20px; display: flex; flex-direction: column; gap: 4px; }
 a { color: var(--accent-text); }
 code, .mono { font-family: var(--mono); font-size: 12px; }
 button, input, select, textarea { font: inherit; color: inherit; }

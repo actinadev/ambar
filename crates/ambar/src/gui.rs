@@ -127,6 +127,8 @@ pub struct App {
     gate: Mutex<Gate>,
     /// Wakes whoever waits for the app to be ready to end.
     changed: tokio::sync::Notify,
+    /// Open the app again once it has ended: a new version is waiting.
+    relaunch: AtomicBool,
     /// A server is being started.
     starting: AtomicBool,
     /// True once the app is to end.
@@ -166,6 +168,7 @@ impl App {
             closing: AtomicBool::new(false),
             gate: Mutex::new(Gate::default()),
             changed: tokio::sync::Notify::new(),
+            relaunch: AtomicBool::new(false),
             starting: AtomicBool::new(false),
             stop: watch::Sender::new(false),
             resumed: watch::Sender::new(false),
@@ -230,6 +233,9 @@ impl App {
             let _running = self.running.lock().unwrap();
             let mut g = self.gate.lock().unwrap();
             self.closing.store(closing || g.ended, Ordering::SeqCst);
+            if !closing && !g.ended {
+                self.relaunch.store(false, Ordering::SeqCst);
+            }
             g.forced &= closing || g.ended;
         }
         self.changed.notify_one();
@@ -566,6 +572,13 @@ fn dir_size(p: &Path) -> u64 {
 }
 
 const BACKUP_DUE_SECS: i64 = 14 * 86400;
+/// With a daily backup something is wrong much earlier: the disk is not plugged in any more.
+const DAILY_LATE_SECS: i64 = 3 * 86400;
+
+fn backup_due(cfg: &HostConfig, now: i64) -> bool {
+    let late = |last: Option<i64>, limit| last.is_none_or(|t| now - t > limit);
+    late(cfg.last_backup, BACKUP_DUE_SECS) || cfg.daily_backup.as_ref().is_some_and(|d| late(d.last, DAILY_LATE_SECS))
+}
 
 /// Everything the Settings page shows about the server this computer hosts, or null. Blocking.
 fn hosting_details(in_app: Option<Arc<Host>>, error: Option<AmbarError>) -> Result<Value> {
@@ -584,7 +597,6 @@ fn hosting_details(in_app: Option<Arc<Host>>, error: Option<AmbarError>) -> Resu
         }
         None => (external.map(|(_, _, s)| s.addresses).unwrap_or_default(), crate::net::tailscale()),
     };
-    let last_backup = cfg.last_backup;
     Ok(json!({
         "data": data,
         "name": cfg.name,
@@ -600,8 +612,10 @@ fn hosting_details(in_app: Option<Arc<Host>>, error: Option<AmbarError>) -> Resu
         "size": dir_size(&data),
         "free": fs2::available_space(&data).ok(),
         "service": crate::service::status()?["installed"],
-        "last_backup": last_backup,
-        "backup_due": last_backup.is_none_or(|t| crate::host::now() - t > BACKUP_DUE_SECS),
+        "last_backup": cfg.last_backup,
+        "backup_due": backup_due(&cfg, crate::host::now()),
+        "daily_backup": crate::host::daily_backup_view(&data, &cfg),
+        "discord": crate::host::discord_view(&cfg),
         "error": if running { None } else { error },
     }))
 }
@@ -1037,6 +1051,72 @@ async fn api_app_notify(State(app): S, Json(req): Json<NotifyReq>) -> Response {
     reply(Ok(json!({"shown": shown})))
 }
 
+#[derive(Deserialize, Default, Clone, Copy, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+enum UpdateDo {
+    /// Ask GitHub if that was long ago.
+    #[default]
+    Look,
+    LookNow,
+    Install,
+    Restart,
+    Set,
+}
+
+#[derive(Deserialize)]
+struct UpdateReq {
+    #[serde(default, rename = "do")]
+    what: UpdateDo,
+    #[serde(default)]
+    auto: Option<bool>,
+}
+
+async fn api_app_update(State(app): S, Json(req): Json<UpdateReq>) -> Response {
+    // Without an instance (`--no-browser`) somebody else started this process and knows its address.
+    let can_restart = !app.secret.is_empty();
+    let running = match req.what {
+        UpdateDo::Install => match app.start_op("update") {
+            Ok(r) => r,
+            Err(e) => return reply(Err(e)),
+        },
+        UpdateDo::Restart if !can_restart => {
+            return reply(Err(AmbarError::invalid("Stop Ambar where you started it, then start it again.")));
+        }
+        UpdateDo::Restart => {
+            app.relaunch.store(true, Ordering::SeqCst);
+            app.ask(Ask::Quit);
+            return reply(Ok(json!({})));
+        }
+        _ => None,
+    };
+    let progress = app.progress.clone();
+    let r = blocking(move || {
+        let _running = running;
+        match req.what {
+            UpdateDo::LookNow => crate::update::look(true)?,
+            UpdateDo::Install => {
+                let r = crate::update::install(&*progress);
+                *progress.0.lock().unwrap() = None;
+                r?;
+            }
+            UpdateDo::Set => {
+                if let Some(auto) = req.auto {
+                    crate::update::set_auto(auto)?;
+                }
+            }
+            // By itself: no connection is no news.
+            UpdateDo::Look | UpdateDo::Restart => {
+                let _ = crate::update::look(false);
+            }
+        }
+        let mut v = crate::update::view();
+        v["can_restart"] = json!(can_restart);
+        Ok(v)
+    })
+    .await;
+    reply(r)
+}
+
 async fn api_app_quit(State(app): S) -> Response {
     app.ask(Ask::Quit);
     reply(Ok(json!({})))
@@ -1288,6 +1368,7 @@ pub fn router(app: Arc<App>) -> Router {
         .route("/api/app/install", post(api_app_install))
         .route("/api/app/external", post(api_app_external))
         .route("/api/app/notify", post(api_app_notify))
+        .route("/api/app/update", post(api_app_update))
         .route("/api/app/quit", post(api_app_quit))
         .fallback(get(asset))
         .layer(axum::middleware::from_fn_with_state(app.clone(), guard))
@@ -1409,6 +1490,7 @@ async fn listen(port: u16, last: u16) -> Result<tokio::net::TcpListener> {
 const LAST_ANSWERS: std::time::Duration = std::time::Duration::from_secs(2);
 
 fn launch(port: u16, show: bool, agent: Option<String>, link: Option<String>) -> Result<()> {
+    crate::update::remember_self();
     let show = show && std::env::var_os("AMBAR_NO_BROWSER").is_none();
     let home = ambar_client::home();
     let instance = match show {
@@ -1506,6 +1588,9 @@ fn launch(port: u16, show: bool, agent: Option<String>, link: Option<String>) ->
     // Second starts may take over from here; an operation the person chose to stop is not waited for.
     drop(instance);
     rt.shutdown_timeout(std::time::Duration::from_secs(1));
+    if app.relaunch.load(Ordering::SeqCst) {
+        crate::update::relaunch();
+    }
     Ok(())
 }
 

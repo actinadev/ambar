@@ -210,9 +210,30 @@ fn submit_is_idempotent_by_nonce() {
     // The retry would be outdated now, but the nonce answers with the original change.
     assert_eq!(boss.submit_nonce(p, "ws", vec![add("x.txt", &m)], &n).unwrap(), c);
     assert_eq!(boss.poll(p).head, c);
+    // Whoever listens is woken, and finds one change.
+    let rt = tokio::runtime::Builder::new_current_thread().enable_all().build().unwrap();
+    let s = h.server();
+    rt.block_on(async { tokio::time::timeout(std::time::Duration::from_secs(5), s.submitted()).await }).unwrap();
+    assert_eq!(s.changes_after(p, 0, 10).unwrap().iter().map(|c| c.change).collect::<Vec<_>>(), [c]);
+    assert!(s.changes_after(p, c, 10).unwrap().is_empty());
     // Another user with the same nonce is a different submit.
     let ali = h.join("Ali", Role::Member);
     assert_eq!(ali.submit_nonce(p, "ws2", vec![add("x.txt", &m)], &n).unwrap_err().code, Code::Outdated);
+}
+
+#[test]
+fn what_is_new_after_a_change() {
+    let h = Harness::new();
+    let (boss, p) = h.admin_project();
+    let m = boss.upload(p, b"x");
+    for i in 1..=4 {
+        boss.submit(p, "ws", vec![add(&format!("b{i}"), &m), add(&format!("A{i}"), &m), add(&format!("c{i}"), &m)]).unwrap();
+    }
+    let s = h.server();
+    let after = |n, most| s.changes_after(p, n, most).unwrap().iter().map(|c| c.change).collect::<Vec<_>>();
+    assert_eq!((after(1, 10), after(0, 2), after(4, 2)), (vec![2, 3, 4], vec![3, 4], vec![]));
+    assert_eq!(s.change_paths(p, 2, 2).unwrap(), ["A2", "b2"]);
+    assert_eq!(s.projects().unwrap()[0].head, 4);
 }
 
 #[test]

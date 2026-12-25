@@ -20,7 +20,7 @@ subscription.
 
 > [!NOTE]
 > Ambar 0.1 is new. It is [tested hard](#how-it-is-tested), but no studio has shipped a game with it yet. Make a backup on another disk:
-> *Server > Back up now*.
+> *Server > Back up every day*.
 
 ## Install
 
@@ -160,6 +160,9 @@ The same program is a full command line.
 | `ambar history` · `ambar rollback 41` | Look back; go back, as changes you can review first |
 | `ambar shelve -m "WIP"` | Park work on the server without submitting |
 | `ambar host` · `ambar invite NAME` | Run the server in a terminal; invite somebody |
+| `ambar backup --to D:\Backup --daily` | Back the server up now, and every day from then on |
+| `ambar discord connect` | Post every submit to a Discord channel |
+| `ambar update` | Install the latest version |
 | `ambar doctor` | Find out what is wrong and how to fix it |
 
 ## How does it compare?
@@ -190,7 +193,7 @@ running next to the clock when you close its window, and can start with the comp
 <summary><b>What if the host's disk dies?</b></summary>
 
 The history is gone unless there is a backup; everybody still has their own copy of the current files. *Server > Back up
-now* copies everything to another disk, and only what is new the next time.
+every day* copies everything to another disk, and after that only what is new, by itself. If the disk is not plugged in, Ambar says so.
 </details>
 
 <details>
@@ -228,6 +231,21 @@ Old versions are never deleted, so the host's disk does fill up over time.
 - No branches, and no permissions per folder.
 - Old versions cannot be pruned.
 - Symbolic links are not versioned.
+</details>
+
+<details>
+<summary><b>How do I update it?</b></summary>
+
+Ambar tells you when a new version is out; press *Update*, and it installs it and restarts. Or type `ambar update`. Nothing is
+installed without asking you, and you can switch the notice off under *Settings*. Version 0.1.0 cannot do this yet: install
+it again as [described above](#install); your projects and the server stay as they are.
+</details>
+
+<details>
+<summary><b>Can it tell us on Discord?</b></summary>
+
+Yes. On the host's *Server* page, paste the address of a Discord webhook. Every submit then appears in that channel: who,
+which project, the message and the files.
 </details>
 
 <details>

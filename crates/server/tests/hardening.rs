@@ -3,7 +3,7 @@ mod common;
 
 use ambar_core::chunk;
 use ambar_core::model::*;
-use ambar_server::maintenance;
+use ambar_server::{Server, maintenance};
 use common::*;
 use std::io::Read;
 use std::path::Path;
@@ -288,6 +288,66 @@ fn connections_per_address_are_limited() {
 fn backup_head(dst: &Path) -> i64 {
     let c = rusqlite::Connection::open(dst.join("ambar.db")).unwrap();
     c.query_row("SELECT head FROM projects", [], |r| r.get(0)).unwrap()
+}
+
+/// Every file below `dir` with its content.
+fn everything(dir: &Path) -> std::collections::BTreeMap<std::path::PathBuf, Vec<u8>> {
+    let mut out = std::collections::BTreeMap::new();
+    for e in std::fs::read_dir(dir).unwrap().map(|e| e.unwrap().path()) {
+        if e.is_dir() {
+            out.insert(e.clone(), vec![]);
+            out.extend(everything(&e));
+        } else {
+            out.insert(e.clone(), std::fs::read(&e).unwrap());
+        }
+    }
+    out
+}
+
+/// The automatic backup runs with nobody watching: whatever has the place of the backup disk stays untouched.
+#[test]
+fn a_backup_never_goes_to_the_wrong_folder() {
+    let h = Harness::new();
+    let dir = h.dir.path();
+    let (data, mine) = (h.data(), dir.join("mine"));
+
+    // No folder, an empty one, one with other files.
+    let (gone, empty) = (dir.join("gone").join("backup"), dir.join("empty"));
+    std::fs::create_dir(&empty).unwrap();
+    for to in [&gone, &empty] {
+        assert_eq!(maintenance::backup_again(&data, to).unwrap_err().code, Code::NotFound);
+    }
+    assert!(!dir.join("gone").exists() && everything(&empty).is_empty());
+    std::fs::write(empty.join("photo.jpg"), b"x").unwrap();
+    assert_eq!(maintenance::backup_again(&data, &empty).unwrap_err().code, Code::NotFound);
+    assert_eq!(everything(&empty).len(), 1);
+
+    // Another server's data, whether it is a backup or the server itself.
+    let other = dir.join("other");
+    Server::init(&other, "Other team").unwrap();
+    let before = everything(&other);
+    for f in [maintenance::backup, maintenance::backup_again] {
+        let e = f(&data, &other).unwrap_err();
+        assert!(e.code == Code::AlreadyExists && e.message.contains("Other team"), "{e:?}");
+    }
+    // Nor when it is not clear whose it is.
+    std::fs::write(other.join("server.json"), b"{ half").unwrap();
+    assert_eq!(maintenance::backup(&data, &other).unwrap_err().code, Code::Corrupt);
+    std::fs::remove_file(other.join("server.json")).unwrap();
+    assert_eq!(maintenance::backup(&data, &other).unwrap_err().code, Code::AlreadyExists);
+    let mut after = everything(&other);
+    after.insert(other.join("server.json"), before[&other.join("server.json")].clone());
+    assert_eq!(after, before);
+
+    // A new folder is fine by hand, and from then on by itself.
+    maintenance::backup(&data, &mine).unwrap();
+    maintenance::backup_again(&data, &mine).unwrap();
+    // So is one whose first backup was interrupted before it was installed.
+    for f in ["server.json", "ambar.db"] {
+        std::fs::remove_file(mine.join(f)).unwrap();
+    }
+    maintenance::backup(&data, &mine).unwrap();
+    assert!(maintenance::verify(&mine).unwrap().problems.is_empty());
 }
 
 #[test]
