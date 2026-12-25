@@ -7,7 +7,7 @@ on:
 permissions: { contents: write }
 jobs:
   mac:
-    runs-on: macos-15-intel
+    runs-on: macos-26
     env: { TAG: "${{ inputs.tag }}" }
     steps:
       - uses: actions/checkout@v4
