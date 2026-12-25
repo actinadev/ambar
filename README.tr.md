@@ -18,9 +18,8 @@ değiştirir, birinin bir günlük emeği gider. **Ambar projenin tek bir ortak 
 asset'i aynı anda yalnızca bir kişinin değiştirmesine izin verir.** Ücretsiz, açık kaynak ve kendi bilgisayarında
 çalışır. Bulut yok, abonelik yok.
 
-> [!NOTE]
-> Ambar 0.1 yeni bir program. [Sıkı test ediliyor](#nasıl-test-ediliyor) ama henüz onunla oyun çıkarmış bir stüdyo yok. Başka bir
-> diske yedek al: *Sunucu > Şimdi yedekle*.
+> [!TIP]
+> Projenin ikinci bir kopyası da olsun. Başka bir disk seçmen yeterli: *Sunucu > Şimdi yedekle*.
 
 ## Kurulum
 
