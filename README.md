@@ -18,9 +18,8 @@ one of them loses a day of work. **Ambar keeps one shared copy of the project, r
 one person at a time change an asset.** It is free, open source, and runs on your own computer. No cloud, no
 subscription.
 
-> [!NOTE]
-> Ambar 0.1 is new. It is [tested hard](#how-it-is-tested), but no studio has shipped a game with it yet. Make a backup on another disk:
-> *Server > Back up every day*.
+> [!TIP]
+> Your project deserves a second copy. Choose another disk once: *Server > Back up every day*.
 
 ## Install
 
