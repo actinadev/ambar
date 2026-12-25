@@ -1,6 +1,6 @@
 # Ambar for Godot
 
-Godot side of Ambar: version control for small game teams with enforced locks on binary files. The addon
+Godot side of Ambar: version control for game teams with enforced locks on binary files. The addon
 runs the `ambar` program with `--json`; it has no other dependency. Godot 4.2 or newer.
 
 ## Install

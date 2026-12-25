@@ -14,7 +14,7 @@ use std::path::{Path, PathBuf};
 #[command(
     name = "ambar",
     version,
-    about = "Version control for small game teams: one binary, enforced locks on binary assets, AI-ready.",
+    about = "Version control for game teams: one binary, enforced locks on binary assets, AI-ready.",
     after_help = "Run `ambar` without arguments to open the app.\nStart: `ambar host` on the computer that keeps the files, `ambar invite NAME` for each friend."
 )]
 pub struct Cli {
