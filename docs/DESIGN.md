@@ -1,6 +1,6 @@
 # Ambar design
 
-*Ambar* is Turkish for "depot". It is version control for small game teams (2–20 people): one
+*Ambar* is Turkish for "depot". It is version control for small game teams: one
 executable, one person's PC as the server, enforced locks on binary assets, and a first-class
 interface for AI agents.
 
