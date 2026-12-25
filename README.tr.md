@@ -1,7 +1,7 @@
 <div align="center">
   <img src="docs/images/logo.png" width="96" alt="">
   <h1>Ambar</h1>
-  <p><b>Küçük oyun ekipleri için sürüm kontrolü</b><br>Sunucu senin bilgisayarın. Kimse kimsenin işini ezmez. Unreal, Unity, Godot ve yapay zekâ ajanları için.<br>Windows ve Linux'ta çalışır.</p>
+  <p><b>Oyun ekipleri için sürüm kontrolü</b><br>Sunucu senin bilgisayarın. Kimse kimsenin işini ezmez. Unreal, Unity, Godot ve yapay zekâ ajanları için.<br>Windows ve Linux'ta çalışır.</p>
   <p>
     <a href="https://github.com/actinadev/ambar/releases/latest"><img src="https://img.shields.io/github/v/release/actinadev/ambar?color=f2a33a&label=indir" alt="indir"></a>
     <a href="https://github.com/actinadev/ambar/actions/workflows/ci.yml"><img src="https://github.com/actinadev/ambar/actions/workflows/ci.yml/badge.svg" alt="CI"></a>

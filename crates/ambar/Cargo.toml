@@ -4,7 +4,7 @@ version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
-description = "Version control for small game teams: one binary, enforced asset locks, AI-ready."
+description = "Version control for game teams: one binary, enforced asset locks, AI-ready."
 
 [dependencies]
 ambar-core.workspace = true

@@ -1,7 +1,7 @@
 <div align="center">
   <img src="docs/images/logo.png" width="96" alt="">
   <h1>Ambar</h1>
-  <p><b>Version control for small game teams</b><br>Your PC is the server. Nobody overwrites anybody. Made for Unreal, Unity, Godot, and AI agents.<br>For Windows and Linux.</p>
+  <p><b>Version control for game teams</b><br>Your PC is the server. Nobody overwrites anybody. Made for Unreal, Unity, Godot, and AI agents.<br>For Windows and Linux.</p>
   <p>
     <a href="https://github.com/actinadev/ambar/releases/latest"><img src="https://img.shields.io/github/v/release/actinadev/ambar?color=f2a33a&label=download" alt="download"></a>
     <a href="https://github.com/actinadev/ambar/actions/workflows/ci.yml"><img src="https://github.com/actinadev/ambar/actions/workflows/ci.yml/badge.svg" alt="CI"></a>

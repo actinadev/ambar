@@ -1,6 +1,6 @@
 # Ambar for Unity
 
-Unity side of Ambar: version control for small game teams with enforced locks on
+Unity side of Ambar: version control for game teams with enforced locks on
 binary assets. The package runs the `ambar` program with `--json`; it has no other dependency.
 
 Unity 2022.3 or newer (tested API surface: 2022.3 LTS and Unity 6 / 6000.x). Editor only: nothing is
